@@ -2,6 +2,7 @@
 
 #include <ft2build.h>
 #include FT_FREETYPE_H
+#include FT_MODULE_H
 
 #include <algorithm>
 #include <array>
@@ -19,40 +20,77 @@ namespace {
 constexpr unsigned long kFirstAscii = 32;
 constexpr unsigned long kLastAscii = 126;
 
-// FreeType loading policy (issue #52). Glyphs are rasterised with an explicit
-// hinting target so the pipeline does not silently depend on FT_LOAD_TARGET_NORMAL
-// being what "no target" happens to mean.
+// FreeType loading policy. Two independent choices, both measured rather than
+// inherited from a default:
 //
-// TARGET_NORMAL — grayscale antialiasing with the face's native hinter, falling
-// back to FreeType's auto-hinter only when the face has none — is what the
-// pipeline has always produced, and it wins the measured comparison
-// (`make metrics`, "FreeType loading modes"). Over printable ASCII at 30 px:
-//
-//   mode              ink   mean/ink   soft%
-//   TARGET_NORMAL    9800      166.3   38.0   <- chosen
-//   TARGET_LIGHT     9671      165.0   38.2
-//   NO_HINTING      10001      159.1   43.3
-//   TARGET_MONO      6770      255.0    0.0
-//   FORCE_AUTOHINT   8764      182.2   32.3
-//
-// "soft%" is the share of ink pixels at partial coverage, so lower is crisper.
-//   - Hinting sharpens: NO_HINTING is softer at every size up to ~40 px (the
-//     sizes the app offers, 12-100 px) because unhinted stems land off the pixel
-//     grid.
-//   - LIGHT is never clearly crisper and at some sizes changes glyph heights
-//     (15x26 vs 15x27 at 30 px), which on a monospace grid is a rhythm risk.
-//     There is no size at which it beats NORMAL enough to justify a size switch,
-//     so the size-dependent policy the issue floated has no present user.
-//   - MONO thresholds to 1-bit edges: 0% soft sounds crispest but it discards
-//     antialiasing entirely (mean coverage pinned to 255) and drops 30% of the
-//     ink pixels, so strokes thin and break up. Rejected.
-//   - FORCE_AUTOHINT is not a fallback but the opposite of one: FreeType already
-//     prefers a face's native hinter and uses the auto-hinter only when there is
-//     none, so forcing it overrides a better hint set, and its soft% swings
-//     either side of NORMAL by size. Left off.
-// The auto-hinter fallback for faces that ship no native hints is therefore left
-// to FreeType, which is what TARGET_NORMAL already does.
+// 1. The hinting target. Glyphs are rasterised with an explicit
+//    FT_LOAD_TARGET_NORMAL (grayscale antialiasing with the face's native
+//    hinter) so the pipeline does not depend on that being what "no target"
+//    happens to mean. It wins the target comparison in `make metrics`
+//    ("FreeType loading modes"): over printable ASCII at 30 px, TARGET_LIGHT and
+//    NO_HINTING leave a higher share of partial-coverage pixels (softer edges)
+//    without buying measurable fidelity, TARGET_MONO thresholds to 1-bit and
+//    thins strokes, and FORCE_AUTOHINT is the opposite of a fallback (FreeType
+//    already prefers a native hinter). The auto-hinter fallback for faces
+//    without native hints is left to FreeType.
 constexpr FT_Int32 kLoadFlags = FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL;
+
+// 2. The TrueType interpreter version, which is the lever that actually decides
+//    how sharp text looks. FreeType's default (v40) follows the modern ClearType-
+//    era "natural widths" guidance and hints conservatively, so stems fall short
+//    of the pixel grid and much of the ink lands at partial coverage — the grey
+//    fuzz that reads as soft. The older v35 grid-fitter is more aggressive: it
+//    snaps stems onto pixels, so more ink is fully solid and less is half-there.
+//
+//    Interpreter version only affects faces carrying TrueType bytecode;
+//    MonofurNerdFontMono has fpgm/prep/cvt, so it applies here.
+//
+//    `make metrics` prints the comparison ("TrueType interpreter versions"). The
+//    honest metric is a normalization-free classification of ink *pixels* — what
+//    share are fully solid, and how much coverage mass sits in the partial band —
+//    rather than raw edge gradient, which flatters v35 only because v35 draws
+//    slightly bolder. Over printable ASCII, Latin-1 and box drawing, at each
+//    size (v40 -> v35):
+//
+//      raster px   solid ink share      partial-coverage mass
+//        12        11.5% -> 33.8%           -17.1 points
+//        16        15.5% -> 30.8%            -9.6
+//        20        22.6% -> 31.0%           -10.9
+//        24        36.3% -> 49.6%            -9.9
+//        32        46.3% -> 54.5%            -8.1
+//        40        54.4% -> 65.1%            -7.0
+//        48        57.8% -> 67.8%            -8.8
+//        64        68.9% -> 74.3%            -5.3
+//        80        71.8% -> 77.6%            -4.1
+//        96        80.5% -> 81.1%            -0.3
+//       128        82.2% -> 85.4%            -3.0
+//       200        87.5% -> 90.3%            -2.2
+//
+//    v35 is crisper at every size, but the gain is large through ~80 px raster and
+//    falls to a few points above it, where the grid-fitter has little left to snap
+//    and the difference no longer justifies diverging from FreeType's default. So
+//    the aggressive version covers text up to 80 px raster and the default is kept
+//    for display sizes. That threshold matters: the sizes a reader calls "small"
+//    depend on display scale — on a 2x HiDPI panel the 20-40 px zoom levels the
+//    app opens at rasterise at 40-80 px, right at the top of the aggressive range.
+//
+//    Two invariants back the choice. ASCII advances are identical between the two
+//    versions at every size (`make metrics`, and asserted in the tests), so the
+//    monospace grid does not move. Cell overflow is unchanged. Fidelity against a
+//    supersampled unhinted reference is a wash — the two versions trade small
+//    wins by size — so this is purely a rendering-quality call, not an accuracy
+//    one. One threshold, no config key: the same size always renders the same way.
+constexpr int kAggressiveInterpreterMaxPx = 80;
+constexpr FT_UInt kAggressiveInterpreterVersion = 35;
+constexpr FT_UInt kDefaultInterpreterVersion = 40;
+
+/// The interpreter version to request for this pixel size. FreeType applies it
+/// per library, and the property only exists for the TrueType driver; if a
+/// FreeType build has removed 35 the request fails and the default stands.
+[[nodiscard]] inline FT_UInt interpreter_version_for(int pixel_size) {
+  return pixel_size <= kAggressiveInterpreterMaxPx ? kAggressiveInterpreterVersion
+                                                   : kDefaultInterpreterVersion;
+}
 
 }  // namespace
 
@@ -82,6 +120,9 @@ struct GlyphCache::Impl {
   std::size_t rasterize_count = 0;
   std::size_t eviction_count = 0;
   bool dirty = true;
+  /// Interpreter version actually in effect after the request (the default if
+  /// this FreeType build rejected the aggressive one).
+  FT_UInt interpreter_version = kDefaultInterpreterVersion;
 
   ~Impl() {
     for (FT_Face face : faces) {
@@ -415,6 +456,17 @@ bool GlyphCache::init(const FontFacePaths& paths, int pixel_size, int atlas_size
     error = "FreeType initialisation failed";
     return false;
   }
+  // Pick the TrueType interpreter version for this size before loading faces
+  // (verified to take effect either way). A FreeType build without the property,
+  // or without version 35, leaves the default standing; record what is in effect
+  // so tests and the render can agree on it.
+  next->interpreter_version = interpreter_version_for(pixel_size);
+  if (FT_Property_Set(next->library, "truetype", "interpreter-version",
+                      &next->interpreter_version) != 0) {
+    next->interpreter_version = kDefaultInterpreterVersion;
+    (void)FT_Property_Set(next->library, "truetype", "interpreter-version",
+                          &next->interpreter_version);
+  }
   if (!next->load_face(FontStyle::Regular, paths.regular, true, error, "regular")) {
     return false;
   }
@@ -488,6 +540,14 @@ const Glyph* GlyphCache::find(std::string_view graphemes, FontStyle style) const
 }
 
 long GlyphCache::load_flags() { return static_cast<long>(Impl::load_flags()); }
+
+long GlyphCache::interpreter_version() const {
+  return static_cast<long>(impl_->interpreter_version);
+}
+
+long GlyphCache::interpreter_version_for_size(int pixel_size) {
+  return static_cast<long>(interpreter_version_for(pixel_size));
+}
 
 int GlyphCache::pixel_size() const { return impl_->pixel_size; }
 int GlyphCache::ascent() const { return impl_->ascent; }

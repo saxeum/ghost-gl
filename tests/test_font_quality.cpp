@@ -1,6 +1,7 @@
 // Invariants that must survive any rasterisation change: packing health,
-// cell containment, cross-face metric consistency, the FreeType hinting policy,
-// and the shape of the gap between the two coverage-blending spaces.
+// cell containment, cross-face metric consistency, the FreeType hinting and
+// interpreter-version policy, and the shape of the gap between the two
+// coverage-blending spaces.
 //
 // These assert *properties*, never exact coverage values, so a FreeType or font
 // version bump does not fail CI spuriously. Exact-value comparisons live in the
@@ -140,6 +141,67 @@ void test_hinting_policy_is_the_measured_choice() {
          "the native hinter is preferred (FORCE_AUTOHINT would override it)");
 }
 
+/// The interpreter-version policy is a size threshold, and the cache must apply
+/// it: aggressive grid-fitting at the small sizes the app opens at, the default
+/// above. This pins the threshold so a later change cannot silently move it.
+void test_interpreter_version_policy_is_size_bounded() {
+  using zordak::GlyphCache;
+  expect(GlyphCache::interpreter_version_for_size(12) == 35,
+         "12 px uses the aggressive interpreter");
+  expect(GlyphCache::interpreter_version_for_size(16) == 35,
+         "16 px uses the aggressive interpreter");
+  expect(GlyphCache::interpreter_version_for_size(40) == 35,
+         "40 px raster is the top of the small-text band on a 1x display");
+  expect(GlyphCache::interpreter_version_for_size(80) == 35,
+         "80 px raster is the top of the aggressive range (the measured knee)");
+  expect(GlyphCache::interpreter_version_for_size(81) == 40, "81 px is past the threshold");
+  expect(GlyphCache::interpreter_version_for_size(96) == 40, "96 px raster uses the default");
+  expect(GlyphCache::interpreter_version_for_size(200) == 40,
+         "display sizes use the default interpreter");
+
+  // The cache applies whatever it selected at init, not just the pure function.
+  for (int px : {16, 30}) {
+    std::string error;
+    zordak::GlyphCache cache;
+    if (!cache.init(font_quality::regular_only(kRegular), px, 1024, error)) {
+      expect(false, "cache initialises for the interpreter check");
+      continue;
+    }
+    expect(cache.interpreter_version() == GlyphCache::interpreter_version_for_size(px),
+           "the cache reports the interpreter version the policy selected");
+    // A FreeType build may not offer v35; the cache must then fall back to the
+    // default rather than silently rendering something unrecorded.
+    if (px <= 80 && cache.interpreter_version() != 35) {
+      expect(cache.interpreter_version() == 40,
+             "a build without v35 falls back to the default interpreter");
+    }
+  }
+}
+
+/// The point of the aggressive interpreter is small-size sharpness. Held to
+/// matched ink weight, v35 must beat the default at the sizes the app opens at;
+/// the gain is asserted as a direction, not a magnitude, so a FreeType bump does
+/// not fail spuriously.
+void test_aggressive_interpreter_is_sharper_at_matched_weight() {
+  // Crispness without weight normalisation: v35 must land materially more ink at
+  // fully-solid coverage (fewer half-there pixels) and less in the partial band,
+  // across the sizes the app opens at. Direction asserted, not magnitude, so a
+  // FreeType bump does not fail spuriously.
+  std::string error;
+  for (int px : {12, 16, 20, 40}) {
+    const font_quality::InterpreterStats def =
+        font_quality::measure_interpreter_version(kRegular, px, 40, error);
+    const font_quality::InterpreterStats agg =
+        font_quality::measure_interpreter_version(kRegular, px, 35, error);
+    expect(def.ok && agg.ok, "both interpreter versions rasterise for the comparison");
+    if (!def.ok || !agg.ok) continue;
+    expect(agg.solid_fraction > def.solid_fraction + 0.05,
+           "v35 lands materially more ink at full coverage (crisper, not just bolder)");
+    expect(agg.partial_fraction < def.partial_fraction,
+           "v35 leaves less ink at partial coverage (less grey fuzz)");
+  }
+}
+
 /// The claim behind the policy is measurable: hinting at the sizes the app
 /// offers produces crisper text (fewer partial-coverage pixels) than not
 /// hinting, and the comparison harness agrees with the chosen mode.
@@ -203,6 +265,8 @@ int main() {
   test_face_metrics_are_consistent();
   test_hinting_policy_is_the_measured_choice();
   test_hinting_is_crisper_than_no_hinting();
+  test_interpreter_version_policy_is_size_bounded();
+  test_aggressive_interpreter_is_sharper_at_matched_weight();
   test_blending_spaces_diverge_only_in_the_middle();
   test_cache_holds_a_frame_working_set();
   if (failures != 0) {

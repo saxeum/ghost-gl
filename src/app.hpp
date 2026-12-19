@@ -87,6 +87,9 @@ class App {
   [[nodiscard]] bool cursor_visible() const { return frame_.cursor.visible; }
   /// True when glyph coverage is blended in linear light (an sRGB framebuffer).
   [[nodiscard]] bool linear_light_blending() const { return linear_light_; }
+
+  /// The TrueType interpreter version the font cache is using (see src/text.cpp).
+  [[nodiscard]] long font_interpreter_version() const { return font_.interpreter_version(); }
   [[nodiscard]] bool cursor_blinking() const { return frame_.cursor.blinking; }
   [[nodiscard]] CursorStyle cursor_style() const { return frame_.cursor.style; }
   [[nodiscard]] std::string window_title() const {
