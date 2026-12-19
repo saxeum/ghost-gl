@@ -60,6 +60,18 @@ struct FontAtlas {
   std::array<Glyph, kAsciiGlyphCount> glyphs{};
 };
 
+/// Terminal text styles backed by separate font faces.
+enum class FontStyle : std::uint8_t { Regular = 0, Bold = 1, Italic = 2, BoldItalic = 3 };
+
+/// Font asset paths for each style; bold/italic/bold-italic may be empty or
+/// missing on disk and fall back to the next available face.
+struct FontFacePaths {
+  std::string regular;
+  std::string bold;
+  std::string italic;
+  std::string bold_italic;
+};
+
 /// On-demand glyph atlas cache keyed by UTF-8 grapheme cluster. Rasterises
 /// with FreeType at one pixel size, packs into a bounded single-channel atlas,
 /// and evicts least-recently-used entries from earlier frames when full.
@@ -74,19 +86,31 @@ class GlyphCache {
   GlyphCache& operator=(const GlyphCache&) = delete;
 
   /// Opens the font and initialises a square atlas (`atlas_size` x `atlas_size`).
+  /// Only the regular face is loaded; other styles fall back to it.
   [[nodiscard]] bool init(const std::string& font_path, int pixel_size, int atlas_size,
                           std::string& error);
+
+  /// Opens a font face chain (regular required; bold/italic/bold-italic optional,
+  /// falling back to the next available face).
+  [[nodiscard]] bool init(const FontFacePaths& faces, int pixel_size, int atlas_size,
+                          std::string& error);
+
+  /// Resolves the face actually used for a requested style (e.g. BoldItalic may
+  /// fall back to Bold or Regular when an asset is missing).
+  [[nodiscard]] FontStyle resolved_style(FontStyle requested) const;
 
   /// Marks the start of a frame; glyphs looked up before the next begin_frame
   /// are pinned (not evicted/repacked) during this frame.
   void begin_frame();
 
-  /// Returns the cached glyph for a UTF-8 grapheme cluster, rasterising it on
-  /// demand (and evicting old entries if the atlas is full).
-  [[nodiscard]] const Glyph& glyph(std::string_view graphemes);
+  /// Returns the cached glyph for a UTF-8 grapheme cluster in the given face,
+  /// rasterising it on demand (and evicting old entries if the atlas is full).
+  [[nodiscard]] const Glyph& glyph(std::string_view graphemes,
+                                   FontStyle style = FontStyle::Regular);
 
   /// Looks up a glyph without rasterising; returns nullptr when not cached.
-  [[nodiscard]] const Glyph* find(std::string_view graphemes) const;
+  [[nodiscard]] const Glyph* find(std::string_view graphemes,
+                                  FontStyle style = FontStyle::Regular) const;
 
   [[nodiscard]] int pixel_size() const;
   [[nodiscard]] int ascent() const;

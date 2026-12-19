@@ -77,6 +77,97 @@ void test_glyph_cache_lookup_and_metrics() {
   expect(invalid.width > 0 && invalid.height > 0, "invalid UTF-8 falls back to replacement");
 }
 
+std::vector<std::uint8_t> glyph_bitmap(const zordak::GlyphCache& cache,
+                                       const zordak::Glyph& glyph) {
+  std::vector<std::uint8_t> out(static_cast<std::size_t>(glyph.width) *
+                                static_cast<std::size_t>(glyph.height));
+  const auto& atlas = cache.atlas_pixels();
+  const int aw = cache.atlas_width();
+  for (int row = 0; row < glyph.height; ++row) {
+    for (int col = 0; col < glyph.width; ++col) {
+      out[static_cast<std::size_t>(row) * static_cast<std::size_t>(glyph.width) +
+          static_cast<std::size_t>(col)] =
+          atlas[static_cast<std::size_t>(glyph.atlas_y + row) * static_cast<std::size_t>(aw) +
+                static_cast<std::size_t>(glyph.atlas_x + col)];
+    }
+  }
+  return out;
+}
+
+void test_font_faces_and_fallback() {
+  zordak::GlyphCache cache;
+  zordak::FontFacePaths paths;
+  paths.regular = ZORDAK_TEST_FONT;
+  paths.bold = ZORDAK_TEST_FONT_BOLD;
+  paths.italic = ZORDAK_TEST_FONT_ITALIC;
+  std::string error;
+  expect(cache.init(paths, 30, 512, error), "init multi-face glyph cache");
+  if (!error.empty()) {
+    std::fprintf(stderr, "multi-face error: %s\n", error.c_str());
+  }
+  expect(cache.resolved_style(zordak::FontStyle::Regular) == zordak::FontStyle::Regular,
+         "regular face resolves to regular");
+  expect(cache.resolved_style(zordak::FontStyle::Bold) == zordak::FontStyle::Bold,
+         "bold asset resolves to bold");
+  expect(cache.resolved_style(zordak::FontStyle::Italic) == zordak::FontStyle::Italic,
+         "italic asset resolves to italic");
+  expect(cache.resolved_style(zordak::FontStyle::BoldItalic) == zordak::FontStyle::Bold,
+         "missing bold-italic falls back to bold");
+
+  cache.begin_frame();
+  const zordak::Glyph& regular = cache.glyph("A", zordak::FontStyle::Regular);
+  const std::size_t after_regular = cache.rasterize_count();
+  const zordak::Glyph& bold = cache.glyph("A", zordak::FontStyle::Bold);
+  const std::size_t after_bold = cache.rasterize_count();
+  const zordak::Glyph& italic = cache.glyph("A", zordak::FontStyle::Italic);
+  const std::size_t after_italic = cache.rasterize_count();
+  expect(after_regular == 1, "regular glyph rasterised once");
+  expect(after_bold == 2, "bold glyph uses separate cache entry");
+  expect(after_italic == 3, "italic glyph uses separate cache entry");
+  expect(cache.glyph_count() == 3, "face/style included in cache key");
+  expect(regular.width > 0 && bold.width > 0 && italic.width > 0, "styled glyphs have bitmaps");
+  expect(glyph_bitmap(cache, regular) != glyph_bitmap(cache, bold),
+         "bold face bitmap differs from regular");
+  expect(glyph_bitmap(cache, regular) != glyph_bitmap(cache, italic),
+         "italic face bitmap differs from regular");
+
+  const zordak::Glyph& bold_italic = cache.glyph("A", zordak::FontStyle::BoldItalic);
+  expect(cache.rasterize_count() == after_italic, "bold-italic fallback reuses bold cache entry");
+  expect(bold_italic.atlas_x == bold.atlas_x && bold_italic.atlas_y == bold.atlas_y,
+         "bold-italic fallback points at bold bitmap");
+
+  cache.begin_frame();
+  (void)cache.glyph("A", zordak::FontStyle::Bold);
+  expect(cache.rasterize_count() == after_italic, "repeated styled lookup hits cache");
+
+  // Missing optional faces fall back to regular.
+  zordak::GlyphCache fallback;
+  zordak::FontFacePaths missing;
+  missing.regular = ZORDAK_TEST_FONT;
+  missing.bold = "/nonexistent/monofur-bold.ttf";
+  missing.italic = "/nonexistent/monofur-italic.ttf";
+  missing.bold_italic = "";
+  std::string fallback_error;
+  expect(fallback.init(missing, 30, 256, fallback_error),
+         "missing optional faces still initialise");
+  expect(fallback.resolved_style(zordak::FontStyle::Bold) == zordak::FontStyle::Regular,
+         "missing bold falls back to regular");
+  expect(fallback.resolved_style(zordak::FontStyle::Italic) == zordak::FontStyle::Regular,
+         "missing italic falls back to regular");
+  expect(fallback.resolved_style(zordak::FontStyle::BoldItalic) == zordak::FontStyle::Regular,
+         "missing bold-italic falls back to regular");
+  fallback.begin_frame();
+  expect(fallback.glyph("A", zordak::FontStyle::Bold).width > 0, "fallback style still renders");
+
+  // Missing required regular face fails with an error.
+  zordak::GlyphCache bad;
+  zordak::FontFacePaths bad_paths;
+  bad_paths.regular = "/nonexistent/monofur-regular.ttf";
+  std::string bad_error;
+  expect(!bad.init(bad_paths, 30, 256, bad_error), "missing regular font fails to init");
+  expect(!bad_error.empty(), "missing regular font sets error message");
+}
+
 void test_glyph_cache_eviction_and_bounds() {
   zordak::GlyphCache cache;
   std::string error;
@@ -197,6 +288,7 @@ void test_offscreen_unicode_rendering() {
 
 int main() {
   test_glyph_cache_lookup_and_metrics();
+  test_font_faces_and_fallback();
   test_glyph_cache_eviction_and_bounds();
   test_offscreen_unicode_rendering();
 

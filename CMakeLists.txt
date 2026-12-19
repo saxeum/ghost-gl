@@ -44,6 +44,14 @@ configure_file(
   ${CMAKE_CURRENT_SOURCE_DIR}/assets/MonofurNerdFontMono-Regular.ttf
   ${CMAKE_CURRENT_BINARY_DIR}/MonofurNerdFontMono-Regular.ttf
   COPYONLY)
+configure_file(
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/MonofurNerdFontMono-Bold.ttf
+  ${CMAKE_CURRENT_BINARY_DIR}/MonofurNerdFontMono-Bold.ttf
+  COPYONLY)
+configure_file(
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/MonofurNerdFontMono-Italic.ttf
+  ${CMAKE_CURRENT_BINARY_DIR}/MonofurNerdFontMono-Italic.ttf
+  COPYONLY)
 
 add_library(zordak_lib src/text.cpp src/zoom.cpp src/terminal.cpp src/terminal_frame.cpp
                        src/pty.cpp)
@@ -170,7 +178,9 @@ if(BUILD_TESTING)
   add_executable(zordak_glyph_cache_tests tests/test_glyph_cache.cpp)
   target_link_libraries(zordak_glyph_cache_tests PRIVATE zordak_app_lib)
   target_compile_definitions(zordak_glyph_cache_tests PRIVATE
-    ZORDAK_TEST_FONT="${CMAKE_CURRENT_SOURCE_DIR}/assets/MonofurNerdFontMono-Regular.ttf")
+    ZORDAK_TEST_FONT="${CMAKE_CURRENT_SOURCE_DIR}/assets/MonofurNerdFontMono-Regular.ttf"
+    ZORDAK_TEST_FONT_BOLD="${CMAKE_CURRENT_SOURCE_DIR}/assets/MonofurNerdFontMono-Bold.ttf"
+    ZORDAK_TEST_FONT_ITALIC="${CMAKE_CURRENT_SOURCE_DIR}/assets/MonofurNerdFontMono-Italic.ttf")
   enable_warnings(zordak_glyph_cache_tests)
   add_test(NAME zordak_glyph_cache_tests COMMAND zordak_glyph_cache_tests)
   set_tests_properties(zordak_glyph_cache_tests PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=offscreen"
@@ -178,4 +188,9 @@ if(BUILD_TESTING)
 endif()
 
 install(TARGETS zordak RUNTIME DESTINATION bin)
-install(FILES assets/MonofurNerdFontMono-Regular.ttf DESTINATION bin)
+install(FILES
+  assets/MonofurNerdFontMono-Regular.ttf
+  assets/MonofurNerdFontMono-Bold.ttf
+  assets/MonofurNerdFontMono-Italic.ttf
+  assets/Monofur-LICENSE.txt
+  DESTINATION bin)

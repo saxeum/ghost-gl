@@ -15,7 +15,10 @@ namespace zordak {
 namespace {
 
 constexpr int kTerminalFontPx = 30;
-constexpr std::string_view kFontFile = "MonofurNerdFontMono-Regular.ttf";
+constexpr std::string_view kFontFileRegular = "MonofurNerdFontMono-Regular.ttf";
+constexpr std::string_view kFontFileBold = "MonofurNerdFontMono-Bold.ttf";
+constexpr std::string_view kFontFileItalic = "MonofurNerdFontMono-Italic.ttf";
+constexpr std::string_view kFontFileBoldItalic = "MonofurNerdFontMono-BoldItalic.ttf";
 
 // Static ANSI sample: colored text, background colors, faint/underline/
 // inverse/strikethrough/invisible styles, truecolor cell, blank cells, and a
@@ -298,6 +301,13 @@ void push_cursor_shape(std::vector<GridVertex>& vertices, CursorStyle style, flo
   }
 }
 
+FontStyle font_style_for(const Style& style) {
+  if (style.bold && style.italic) return FontStyle::BoldItalic;
+  if (style.bold) return FontStyle::Bold;
+  if (style.italic) return FontStyle::Italic;
+  return FontStyle::Regular;
+}
+
 }  // namespace
 
 App::~App() { shutdown(); }
@@ -323,7 +333,11 @@ bool App::init(const AppOptions& options, std::string& error) {
     shutdown();
     return false;
   }
-  font_path_ = std::string{base_path} + std::string{kFontFile};
+  const std::string font_dir(base_path);
+  font_paths_.regular = font_dir + std::string{kFontFileRegular};
+  font_paths_.bold = font_dir + std::string{kFontFileBold};
+  font_paths_.italic = font_dir + std::string{kFontFileItalic};
+  font_paths_.bold_italic = font_dir + std::string{kFontFileBoldItalic};
   SDL_free(base_path);
 
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
@@ -457,7 +471,7 @@ void App::shutdown() {
 }
 
 bool App::load_font(int font_px, std::string& error) {
-  if (!font_.init(font_path_, font_px, 2048, error)) {
+  if (!font_.init(font_paths_, font_px, 2048, error)) {
     return false;
   }
   font_px_ = font_px;
@@ -767,7 +781,7 @@ void App::build_vertices() {
           cell.width == CellWidth::SpacerHead) {
         continue;
       }
-      (void)font_.glyph(cell.graphemes);
+      (void)font_.glyph(cell.graphemes, font_style_for(cell.style));
     }
   }
 
@@ -777,8 +791,6 @@ void App::build_vertices() {
   const float solid_v = 0.5f / atlas_h;
   const Color cursor_color = frame_.colors.cursor.value_or(frame_.colors.foreground);
   const float decoration_thickness = static_cast<float>(std::max(2, font_px_ / 15));
-  const float bold_offset = static_cast<float>(std::max(1, font_px_ / 24));
-  const float italic_slant = static_cast<float>(std::max(1, font_px_ / 8));
 
   for (const FrameRow& row : frame_.grid) {
     if (row.viewport_y < 0 || row.viewport_y >= rows_) {
@@ -824,10 +836,9 @@ void App::build_vertices() {
 
       if (cell.width != CellWidth::SpacerTail && cell.width != CellWidth::SpacerHead &&
           !cell.style.invisible) {
-        // Unicode grapheme quads, with a second offset pass for synthetic bold
-        // and a top shear for italic.
+        // Unicode grapheme quads using the face selected from style flags.
         if (!cell.graphemes.empty()) {
-          const Glyph* glyph = font_.find(cell.graphemes);
+          const Glyph* glyph = font_.find(cell.graphemes, font_style_for(cell.style));
           if (glyph != nullptr && glyph->width > 0 && glyph->height > 0) {
             const float gx0 = x0 + static_cast<float>(glyph->bitmap_left);
             const float gy0 = py0 + static_cast<float>(font_.ascent() - glyph->bitmap_top);
@@ -837,12 +848,7 @@ void App::build_vertices() {
             const float v0 = static_cast<float>(glyph->atlas_y) / atlas_h;
             const float u1 = static_cast<float>(glyph->atlas_x + glyph->width) / atlas_w;
             const float v1 = static_cast<float>(glyph->atlas_y + glyph->height) / atlas_h;
-            const float slant = cell.style.italic ? italic_slant : 0.0f;
-            push_quad(vertices_, gx0, gy0, gx1, gy1, u0, v0, u1, v1, glyph_color, slant);
-            if (cell.style.bold) {
-              push_quad(vertices_, gx0 + bold_offset, gy0, gx1 + bold_offset, gy1, u0, v0, u1, v1,
-                        glyph_color, slant);
-            }
+            push_quad(vertices_, gx0, gy0, gx1, gy1, u0, v0, u1, v1, glyph_color);
           }
         }
 
