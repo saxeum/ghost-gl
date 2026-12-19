@@ -54,6 +54,9 @@ class App {
   /// Writes raw VT bytes into the terminal (no-op before init or after shutdown).
   void feed(std::string_view bytes);
 
+  /// Resizes the SDL window (forwards to SDL_SetWindowSize; useful in tests).
+  void resize_window(int width, int height);
+
   /// Sets the cursor shape restored by DECSCUSR 0 (default cursor style).
   void set_default_cursor_style(CursorStyle style);
 

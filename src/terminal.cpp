@@ -245,6 +245,14 @@ void Terminal::resize(std::uint16_t cols, std::uint16_t rows, std::uint32_t cell
 
 void Terminal::reset() { ghostty_terminal_reset(impl_->handle); }
 
+void Terminal::scroll_viewport_delta(std::intptr_t delta_rows) {
+  GhosttyTerminalScrollViewport behavior{};
+  behavior.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA;
+  behavior.value.delta = delta_rows;
+  check(ghostty_terminal_scroll_viewport(impl_->handle, behavior),
+        "ghostty_terminal_scroll_viewport(delta)");
+}
+
 void Terminal::set_default_cursor_style(CursorStyle style) {
   const GhosttyCursorStyle cursor_style = from_cursor_style(style);
   check(
