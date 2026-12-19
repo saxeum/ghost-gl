@@ -35,8 +35,9 @@ ENV ZIG_GLOBAL_CACHE_DIR=/opt/zig-cache
 
 # Prebuild libghostty-vt. CI points FetchContent at this directory, so it
 # skips the download, and the kept .zig-cache makes the remaining `zig build`
-# invocation a no-op. ci.yml fails if CMakeLists.txt pins a different SHA
-# than the one recorded in /opt/ghostty.sha256.
+# invocation a no-op. The baseline CPU target keeps cache keys identical on
+# any runner CPU. ci.yml fails if CMakeLists.txt pins a different SHA than
+# the one recorded in /opt/ghostty.sha256.
 RUN mkdir -p /opt/ghostty-src \
     && curl -sSLo /tmp/ghostty.tar.gz \
          "https://release.files.ghostty.org/libghostty-vt/${GHOSTTY_VERSION}/libghostty-vt-${GHOSTTY_VERSION}.tar.gz" \
@@ -44,6 +45,6 @@ RUN mkdir -p /opt/ghostty-src \
     && tar -xzf /tmp/ghostty.tar.gz -C /opt/ghostty-src --strip-components=1 \
     && rm /tmp/ghostty.tar.gz \
     && cd /opt/ghostty-src \
-    && zig build -Demit-lib-vt \
-    && zig build -Demit-lib-vt -Doptimize=ReleaseFast \
+    && zig build -Demit-lib-vt -Dtarget=x86_64-linux-gnu -Dcpu=baseline \
+    && zig build -Demit-lib-vt -Dtarget=x86_64-linux-gnu -Dcpu=baseline -Doptimize=ReleaseFast \
     && echo "${GHOSTTY_SHA256}" > /opt/ghostty.sha256

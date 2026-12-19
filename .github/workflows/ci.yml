@@ -29,6 +29,7 @@ jobs:
         run: >
           cmake -S . -B build -G Ninja
           -DFETCHCONTENT_SOURCE_DIR_GHOSTTY=/opt/ghostty-src
+          "-DGHOSTTY_ZIG_BUILD_FLAGS=-Dtarget=x86_64-linux-gnu;-Dcpu=baseline"
           -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
           -DCMAKE_CXX_COMPILER=${{ matrix.compiler }}
           -DZORDAK_WARNINGS_AS_ERRORS=ON
