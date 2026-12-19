@@ -112,6 +112,7 @@ bool init_static_app(zordak::App& app, int width, int height, std::string& error
   options.window_width = width;
   options.window_height = height;
   options.log_events = false;
+  options.load_config = false;
   options.spawn_pty = false;
   return app.init(options, error);
 }
@@ -216,6 +217,7 @@ void test_pty_winsize_follows_window_resize() {
   options.window_width = 900;
   options.window_height = 600;
   options.log_events = false;
+  options.load_config = false;
   options.spawn_pty = true;
   options.command = {"/bin/sh", "-c", "sleep 0.5; stty size"};
   std::string error;

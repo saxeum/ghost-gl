@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "config.hpp"
 #include "pty.hpp"
 #include "zordak/terminal.hpp"
 #include "zordak/terminal_frame.hpp"
@@ -27,6 +28,10 @@ struct AppOptions {
   bool spawn_pty = true;
   /// Command for the PTY child; empty spawns the user's shell.
   std::vector<std::string> command;
+  /// Load theme config from config_path (or the default XDG path when empty).
+  bool load_config = true;
+  /// Explicit config path override; empty uses default_config_path().
+  std::string config_path;
 };
 
 struct GridVertex {
@@ -125,6 +130,7 @@ class App {
   int viewport_uniform_ = -1;
   int atlas_uniform_ = -1;
 
+  AppConfig config_;
   FontFacePaths font_paths_;
   GlyphCache font_;
   int font_px_ = 0;

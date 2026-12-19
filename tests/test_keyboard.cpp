@@ -203,6 +203,7 @@ void test_app_keyboard_to_pty() {
   options.window_width = 800;
   options.window_height = 600;
   options.log_events = false;
+  options.load_config = false;
   options.spawn_pty = true;
   options.command = {
       "/bin/sh", "-c",

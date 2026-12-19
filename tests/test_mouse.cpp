@@ -60,6 +60,7 @@ bool init_static_app(zordak::App& app, int width, int height, std::string& error
   options.window_width = width;
   options.window_height = height;
   options.log_events = false;
+  options.load_config = false;
   options.spawn_pty = false;
   return app.init(options, error);
 }
@@ -70,6 +71,7 @@ bool init_pty_app(zordak::App& app, int width, int height, std::vector<std::stri
   options.window_width = width;
   options.window_height = height;
   options.log_events = false;
+  options.load_config = false;
   options.spawn_pty = true;
   options.command = std::move(command);
   return app.init(options, error);

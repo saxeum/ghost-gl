@@ -148,6 +148,7 @@ int main(int argc, char** argv) {
   options.window_width = 1200;
   options.window_height = 800;
   options.log_events = false;
+  options.load_config = false;
   options.spawn_pty = false;
 
   std::string error;

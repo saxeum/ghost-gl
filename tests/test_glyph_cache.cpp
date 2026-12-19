@@ -244,6 +244,7 @@ void test_offscreen_unicode_rendering() {
   options.window_width = 800;
   options.window_height = 600;
   options.log_events = false;
+  options.load_config = false;
   options.spawn_pty = false;
   std::string error;
   expect(app.init(options, error), "init unicode app");
