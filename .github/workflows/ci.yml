@@ -13,7 +13,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/saxeum/zordak-ci:zig-0.17.0
+      image: ghcr.io/saxeum/zordak-ci:zig-0.17.0-ghostty-1.1.0
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -23,9 +23,12 @@ jobs:
         build_type: [Debug, Release]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Check baked libghostty-vt matches CMakeLists.txt pin
+        run: grep -q "$(cat /opt/ghostty.sha256)" CMakeLists.txt
       - name: Configure
         run: >
           cmake -S . -B build -G Ninja
+          -DFETCHCONTENT_SOURCE_DIR_GHOSTTY=/opt/ghostty-src
           -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
           -DCMAKE_CXX_COMPILER=${{ matrix.compiler }}
           -DZORDAK_WARNINGS_AS_ERRORS=ON
