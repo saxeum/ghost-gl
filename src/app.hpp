@@ -11,12 +11,16 @@
 #include "zordak/terminal.hpp"
 #include "zordak/terminal_frame.hpp"
 #include "zordak/text.hpp"
+#include "zordak/zoom.hpp"
 
 namespace zordak {
+
+inline constexpr int kDefaultTerminalFontPx = 30;
 
 struct AppOptions {
   int window_width = 1200;
   int window_height = 800;
+  int initial_zoom_px = kDefaultTerminalFontPx;
   bool log_events = false;
   /// Spawn a PTY child on startup (default true). When false, the static ANSI
   /// sample is shown instead (used by the renderer tests).
@@ -81,8 +85,10 @@ class App {
   [[nodiscard]] bool cursor_blinking() const { return frame_.cursor.blinking; }
   [[nodiscard]] CursorStyle cursor_style() const { return frame_.cursor.style; }
   [[nodiscard]] std::string window_title() const {
-    return title_.empty() ? std::string("zordak") : title_;
+    const std::string base = title_.empty() ? std::string("zordak") : title_;
+    return base + " - " + std::to_string(zoom_px_) + " px";
   }
+  [[nodiscard]] int zoom_px() const { return zoom_px_; }
   [[nodiscard]] std::string terminal_text() const;
   /// Visible viewport rows as plain text (one row per line, spaces for blanks).
   [[nodiscard]] std::string viewport_text() const;
@@ -101,6 +107,7 @@ class App {
   void update_selection_to_pixel(float x, float y);
   void copy_selection();
   void paste_clipboard();
+  void update_title();
   void refresh_frame();
   void build_vertices();
   void upload_vertices();
@@ -137,12 +144,14 @@ class App {
   int rows_ = 0;
   int cell_w_ = 0;
   int cell_h_ = 0;
+  int zoom_px_ = kDefaultTerminalFontPx;
   int cursor_col_ = -1;
   int cursor_row_ = -1;
   int last_drawable_width_ = 0;
   int last_drawable_height_ = 0;
   bool grid_dirty_ = false;
   bool suppress_text_input_ = false;
+  bool ctrl_held_ = false;
   bool any_mouse_button_pressed_ = false;
   bool selecting_ = false;
   int select_start_col_ = 0;

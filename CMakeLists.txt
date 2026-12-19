@@ -185,6 +185,13 @@ if(BUILD_TESTING)
   add_test(NAME zordak_glyph_cache_tests COMMAND zordak_glyph_cache_tests)
   set_tests_properties(zordak_glyph_cache_tests PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=offscreen"
                                                          TIMEOUT 30)
+
+  add_executable(zordak_zoom_app_tests tests/test_zoom_app.cpp)
+  target_link_libraries(zordak_zoom_app_tests PRIVATE zordak_app_lib)
+  enable_warnings(zordak_zoom_app_tests)
+  add_test(NAME zordak_zoom_app_tests COMMAND zordak_zoom_app_tests)
+  set_tests_properties(zordak_zoom_app_tests PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=offscreen"
+                                                      TIMEOUT 30)
 endif()
 
 install(TARGETS zordak RUNTIME DESTINATION bin)
