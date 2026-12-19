@@ -439,6 +439,7 @@ void App::shutdown() {
   title_.clear();
   bell_count_ = 0;
   any_mouse_button_pressed_ = false;
+  selecting_ = false;
 
   if (context_ != nullptr) {
     SDL_GL_DeleteContext(context_);
@@ -531,6 +532,63 @@ void App::send_mouse_event(MouseAction action, MouseButton button, float x, floa
   write_to_pty(bytes);
 }
 
+void App::update_selection_to_pixel(float x, float y) {
+  if (!terminal_ || cols_ <= 0 || rows_ <= 0 || cell_w_ <= 0 || cell_h_ <= 0) {
+    return;
+  }
+  const int col = std::clamp(static_cast<int>(x / static_cast<float>(cell_w_)), 0, cols_ - 1);
+  const int row = std::clamp(static_cast<int>(y / static_cast<float>(cell_h_)), 0, rows_ - 1);
+  terminal_->set_selection(select_start_col_, select_start_row_, col, row);
+  grid_dirty_ = true;
+}
+
+void App::copy_selection() {
+  if (!terminal_ || !terminal_->has_selection()) {
+    return;
+  }
+  const std::string text = terminal_->selection_text();
+  if (SDL_SetClipboardText(text.c_str()) == 0 && log_events_) {
+    std::fprintf(stderr, "[copy] %zu byte(s)\n", text.size());
+    std::fflush(stderr);
+  }
+}
+
+void App::paste_clipboard() {
+  if (!terminal_) {
+    return;
+  }
+  char* clipboard = SDL_GetClipboardText();
+  if (clipboard == nullptr) {
+    return;
+  }
+  const std::string text(clipboard);
+  SDL_free(clipboard);
+  if (text.empty()) {
+    return;
+  }
+  const Terminal::PasteOutcome outcome = terminal_->paste(text);
+  if (log_events_) {
+    const char* name = "error";
+    switch (outcome) {
+      case Terminal::PasteOutcome::Pasted:
+        name = "pasted";
+        break;
+      case Terminal::PasteOutcome::Empty:
+        name = "empty";
+        break;
+      case Terminal::PasteOutcome::UnsafeRejected:
+        name = "unsafe rejected";
+        break;
+      case Terminal::PasteOutcome::Error:
+      default:
+        name = "error";
+        break;
+    }
+    std::fprintf(stderr, "[paste] %s (%zu byte(s))\n", name, text.size());
+    std::fflush(stderr);
+  }
+}
+
 void App::install_terminal_callbacks() {
   terminal_->set_write_pty_callback([this](std::string_view data) { write_to_pty(data); });
   terminal_->set_bell_callback([this]() {
@@ -559,6 +617,46 @@ void App::install_terminal_callbacks() {
     cell_height = static_cast<std::uint32_t>(cell_h_);
     return true;
   });
+  terminal_->set_clipboard_read_callback([this](std::string_view mime, std::string& out) {
+    if (mime.rfind("text/", 0) != 0 && mime != "UTF8_STRING" && mime != "STRING") {
+      return false;
+    }
+    char* clipboard = SDL_GetClipboardText();
+    if (clipboard == nullptr) {
+      return false;
+    }
+    out.assign(clipboard);
+    SDL_free(clipboard);
+    if (log_events_) {
+      std::fprintf(stderr, "[clipboard] read %zu byte(s) for %.*s\n", out.size(),
+                   static_cast<int>(mime.size()), mime.data());
+      std::fflush(stderr);
+    }
+    return true;
+  });
+  terminal_->set_clipboard_write_callback(
+      [this](Terminal::ClipboardLocation location,
+             const std::vector<Terminal::ClipboardContent>& contents) {
+        (void)location;
+        if (contents.empty()) {
+          if (log_events_) {
+            std::fprintf(stderr, "[clipboard] clear\n");
+            std::fflush(stderr);
+          }
+          return SDL_SetClipboardText("") == 0;
+        }
+        for (const Terminal::ClipboardContent& entry : contents) {
+          if (entry.mime.rfind("text/", 0) == 0) {
+            if (log_events_) {
+              std::fprintf(stderr, "[clipboard] write %zu byte(s) (%s)\n", entry.data.size(),
+                           entry.mime.c_str());
+              std::fflush(stderr);
+            }
+            return SDL_SetClipboardText(entry.data.c_str()) == 0;
+          }
+        }
+        return false;
+      });
 }
 
 void App::refresh_frame() {
@@ -669,11 +767,15 @@ void App::build_vertices() {
     const float py0 = static_cast<float>(row.viewport_y * cell_h_);
     const float py1 = py0 + static_cast<float>(cell_h_);
 
-    // Merge adjacent cells with the same background into horizontal run quads.
+    const auto effective_bg = [](const FrameCell& cell) {
+      return cell.selected ? cell.fg : cell.bg;
+    };
+    // Merge adjacent cells with the same (selection-adjusted) background into
+    // horizontal run quads.
     for (int start = 0; start < row_cols;) {
-      const Color bg = row.cells[static_cast<std::size_t>(start)].bg;
+      const Color bg = effective_bg(row.cells[static_cast<std::size_t>(start)]);
       int end = start + 1;
-      while (end < row_cols && row.cells[static_cast<std::size_t>(end)].bg == bg) {
+      while (end < row_cols && effective_bg(row.cells[static_cast<std::size_t>(end)]) == bg) {
         ++end;
       }
       const auto x0 = static_cast<float>(start * cell_w_);
@@ -689,7 +791,9 @@ void App::build_vertices() {
       const bool is_cursor = frame_.cursor.visible && frame_.cursor.viewport_has_value &&
                              col == cursor_col_ && row.viewport_y == cursor_row_;
       const bool block_cursor = is_cursor && frame_.cursor.style == CursorStyle::Block;
-      const Color glyph_color = block_cursor ? cell.bg : cell.fg;
+      const Color cell_bg = cell.selected ? cell.fg : cell.bg;
+      const Color cell_fg = cell.selected ? cell.bg : cell.fg;
+      const Color glyph_color = block_cursor ? cell_bg : cell_fg;
 
       // Block cursor fills the cell; bar/underline/hollow are overlaid after
       // text so they stay visible.
@@ -731,7 +835,7 @@ void App::build_vertices() {
         if (cell.style.underline != UnderlineStyle::None) {
           push_underline(vertices_, cell.style.underline, x0, x1, py0, py1, baseline,
                          decoration_thickness, solid_u, solid_v,
-                         block_cursor ? cell.bg : cell.underline);
+                         block_cursor ? cell_bg : cell.underline);
         }
         if (cell.style.strikethrough) {
           const float sy = py0 + static_cast<float>(cell_h_) * 0.5f - decoration_thickness * 0.5f;
@@ -776,6 +880,19 @@ bool App::handle_event(const SDL_Event& event) {
     if (is_quit_shortcut(event.key)) {
       return false;
     }
+    const bool ctrl_shift = (event.key.keysym.mod & KMOD_CTRL) != 0 &&
+                            (event.key.keysym.mod & KMOD_SHIFT) != 0 &&
+                            (event.key.keysym.mod & KMOD_ALT) == 0;
+    if (ctrl_shift &&
+        (event.key.keysym.sym == SDLK_c || event.key.keysym.scancode == SDL_SCANCODE_C)) {
+      copy_selection();
+      return true;
+    }
+    if (ctrl_shift &&
+        (event.key.keysym.sym == SDLK_v || event.key.keysym.scancode == SDL_SCANCODE_V)) {
+      paste_clipboard();
+      return true;
+    }
     const KeyEvent key_event = map_sdl_key_event(event.key, false);
     const bool text_mod = has_text_modifier(key_event.mods);
     suppress_text_input_ = text_mod;
@@ -790,6 +907,10 @@ bool App::handle_event(const SDL_Event& event) {
   if (event.type == SDL_MOUSEMOTION) {
     const float x = static_cast<float>(event.motion.x) * scale;
     const float y = static_cast<float>(event.motion.y) * scale;
+    if (selecting_) {
+      update_selection_to_pixel(x, y);
+      return true;
+    }
     send_mouse_event(MouseAction::Motion, MouseButton::None, x, y);
     return true;
   }
@@ -799,9 +920,28 @@ bool App::handle_event(const SDL_Event& event) {
       return true;
     }
     const bool press = event.type == SDL_MOUSEBUTTONDOWN;
-    any_mouse_button_pressed_ = press;
     const float x = static_cast<float>(event.button.x) * scale;
     const float y = static_cast<float>(event.button.y) * scale;
+    if (button == MouseButton::Left && terminal_ && !terminal_->mouse_tracking_enabled()) {
+      any_mouse_button_pressed_ = press;
+      if (press) {
+        if (cols_ > 0 && rows_ > 0 && cell_w_ > 0 && cell_h_ > 0) {
+          select_start_col_ =
+              std::clamp(static_cast<int>(x / static_cast<float>(cell_w_)), 0, cols_ - 1);
+          select_start_row_ =
+              std::clamp(static_cast<int>(y / static_cast<float>(cell_h_)), 0, rows_ - 1);
+          selecting_ = true;
+          terminal_->set_selection(select_start_col_, select_start_row_, select_start_col_,
+                                   select_start_row_);
+          grid_dirty_ = true;
+        }
+      } else if (selecting_) {
+        selecting_ = false;
+        update_selection_to_pixel(x, y);
+      }
+      return true;
+    }
+    any_mouse_button_pressed_ = press;
     send_mouse_event(press ? MouseAction::Press : MouseAction::Release, button, x, y);
     return true;
   }
@@ -930,6 +1070,10 @@ bool App::update(std::string& error) {
 
 std::string App::terminal_text() const {
   return terminal_ ? terminal_->plain_text() : std::string{};
+}
+
+std::string App::selection_text() const {
+  return terminal_ ? terminal_->selection_text() : std::string{};
 }
 
 std::string App::viewport_text() const {

@@ -171,6 +171,35 @@ class Terminal {
                                           std::uint32_t& cell_width, std::uint32_t& cell_height)>;
   void set_size_callback(SizeCallback callback);
 
+  enum class ClipboardLocation { Standard, Selection, Primary };
+  struct ClipboardContent {
+    std::string mime;
+    std::string data;
+  };
+
+  /// Clipboard read callback: return true and fill `out` if the requested MIME
+  /// representation is available.
+  using ClipboardReadCallback = std::function<bool(std::string_view mime, std::string& out)>;
+  /// Clipboard write callback: empty `contents` clears the destination; return
+  /// true on success.
+  using ClipboardWriteCallback = std::function<bool(ClipboardLocation location,
+                                                    const std::vector<ClipboardContent>& contents)>;
+  void set_clipboard_read_callback(ClipboardReadCallback callback);
+  void set_clipboard_write_callback(ClipboardWriteCallback callback);
+
+  enum class PasteOutcome { Pasted, Empty, UnsafeRejected, Error };
+  /// Pastes text through the terminal's modes (bracketed paste, Kitty paste
+  /// events) by streaming encoded output to the write_pty callback.
+  [[nodiscard]] PasteOutcome paste(std::string_view text, bool allow_unsafe = false);
+
+  /// Sets/replaces the active selection using viewport cell coordinates.
+  void set_selection(int start_col, int start_row, int end_col, int end_row,
+                     bool rectangle = false);
+  void clear_selection();
+  [[nodiscard]] bool has_selection() const;
+  /// Plain text of the active selection (empty when none).
+  [[nodiscard]] std::string selection_text() const;
+
   [[nodiscard]] std::uint16_t cols() const;
   [[nodiscard]] std::uint16_t rows() const;
   [[nodiscard]] std::size_t scrollback_rows() const;
