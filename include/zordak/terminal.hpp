@@ -147,6 +147,12 @@ class Terminal {
   /// Scrolls the viewport by delta rows (negative scrolls up into scrollback).
   void scroll_viewport_delta(std::intptr_t delta_rows);
 
+  /// Whether a DEC private (or ANSI) mode is currently enabled.
+  [[nodiscard]] bool mode_enabled(std::uint16_t mode, bool ansi = false) const;
+
+  /// Whether any mouse tracking mode (X10/normal/button/any) is enabled.
+  [[nodiscard]] bool mouse_tracking_enabled() const;
+
   /// Callback for terminal responses written back to the PTY (DSR, DA, etc.).
   void set_write_pty_callback(std::function<void(std::string_view)> callback);
 
@@ -173,6 +179,7 @@ class Terminal {
  private:
   friend class RenderState;
   friend class KeyEncoder;
+  friend class MouseEncoder;
 
   struct Impl;
   std::unique_ptr<Impl> impl_;
@@ -335,6 +342,70 @@ class KeyEncoder {
 
   /// Encodes a key event into bytes to write to the PTY (empty if none).
   [[nodiscard]] std::string encode(const KeyEvent& event) const;
+
+ private:
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
+};
+
+/// Encodes focus gained/lost (mode 1004) sequences: CSI I / CSI O.
+[[nodiscard]] std::string encode_focus_event(bool gained);
+
+enum class MouseAction { Press, Release, Motion };
+
+enum class MouseButton {
+  None,
+  Left,
+  Right,
+  Middle,
+  Four,
+  Five,
+  Six,
+  Seven,
+  Eight,
+  Nine,
+  Ten,
+  Eleven,
+};
+
+/// Mouse event in surface-space pixels, with keyboard modifiers.
+struct MouseEvent {
+  MouseAction action = MouseAction::Press;
+  MouseButton button = MouseButton::None;
+  KeyMods mods;
+  float x = 0.0f;
+  float y = 0.0f;
+};
+
+/// RAII wrapper around libghostty-vt's mouse encoder.
+class MouseEncoder {
+ public:
+  MouseEncoder();
+  ~MouseEncoder();
+
+  MouseEncoder(MouseEncoder&&) noexcept;
+  MouseEncoder& operator=(MouseEncoder&&) noexcept;
+  MouseEncoder(const MouseEncoder&) = delete;
+  MouseEncoder& operator=(const MouseEncoder&) = delete;
+
+  /// Refreshes tracking mode and output format from the terminal.
+  void sync_from_terminal(const Terminal& terminal);
+
+  /// Sets the surface/cell geometry used to map pixels to cells.
+  void set_size(std::uint32_t screen_width, std::uint32_t screen_height, std::uint32_t cell_width,
+                std::uint32_t cell_height);
+
+  /// Whether any mouse button is currently pressed (for drag/motion events).
+  void set_any_button_pressed(bool pressed);
+
+  /// Whether to skip motion events that stay in the same cell.
+  void set_track_last_cell(bool enabled);
+
+  /// Drops the remembered motion cell.
+  void reset();
+
+  /// Encodes a mouse event into bytes for the PTY (empty if not reported).
+  [[nodiscard]] std::string encode(const MouseEvent& event);
 
  private:
   struct Impl;

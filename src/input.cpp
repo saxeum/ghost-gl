@@ -538,4 +538,23 @@ KeyEvent map_sdl_text_event(const SDL_TextInputEvent& event) {
   return out;
 }
 
+KeyMods map_sdl_mods(Uint16 mod, SDL_Scancode scancode) { return map_mods(mod, scancode); }
+
+MouseButton map_sdl_mouse_button(Uint8 button) {
+  switch (button) {
+    case SDL_BUTTON_LEFT:
+      return MouseButton::Left;
+    case SDL_BUTTON_RIGHT:
+      return MouseButton::Right;
+    case SDL_BUTTON_MIDDLE:
+      return MouseButton::Middle;
+    case SDL_BUTTON_X1:
+      return MouseButton::Four;
+    case SDL_BUTTON_X2:
+      return MouseButton::Five;
+    default:
+      return MouseButton::None;
+  }
+}
+
 }  // namespace zordak

@@ -8,8 +8,10 @@ renderer, and the user interface around it.
 > **Current status:** the app spawns the user's shell on a POSIX PTY, renders its
 > libghostty-vt terminal state on an OpenGL cell grid (FreeType glyph atlas,
 > background runs, styles, and cursor shapes), and encodes keyboard input via
-> libghostty-vt's key encoder (including Kitty keyboard protocol). Mouse input,
-> selection, and scrollback navigation are tracked in the GitHub epics/issues.
+> libghostty-vt's key encoder (including Kitty keyboard protocol). Mouse
+> clicks/motion/wheel are forwarded through libghostty-vt's mouse encoder when
+> the program enables tracking, otherwise wheel scrolls scrollback; focus
+> reporting (mode 1004) is wired too. Selection is tracked in the issues.
 
 ## Requirements
 
@@ -49,7 +51,10 @@ Current app behavior:
   libghostty-vt and written to the PTY. Plain Esc and Ctrl+Q go to programs
   (useful for `vim`, `cat`).
 - **Ctrl+Shift+Q** — quit the app.
-- Mouse input, zoom, and scrollback navigation arrive in later issues.
+- Mouse wheel scrolls the scrollback viewport when mouse tracking is off, or is
+  forwarded to programs with mouse tracking enabled; focus gain/loss is reported
+  when mode 1004 is enabled.
+- Zoom and text selection arrive in later issues.
 
 Event logging: `make run` passes `--log-events` by default; run `./build/zordak`
 without the flag for normal silent use, or `LOG_EVENTS=0 make run`.
@@ -72,7 +77,7 @@ src/zoom.cpp                zoom levels, pan clamp, center preservation
 src/terminal.cpp            libghostty-vt C API isolation
 src/terminal_frame.cpp      snapshot -> TerminalFrame conversion
 src/pty.hpp / src/pty.cpp   POSIX PTY spawn, nonblocking I/O, resize, reaping
-src/input.hpp / src/input.cpp SDL keyboard/text event -> KeyEvent mapping
+src/input.hpp / src/input.cpp SDL keyboard/text/mouse event mapping
 src/gl.hpp / src/gl.cpp     runtime loader for the GL functions used
 src/app.hpp / src/app.cpp   SDL window, terminal grid rendering, input, draw loop
 src/main.cpp                CLI flag parsing and main loop
@@ -85,6 +90,7 @@ tests/test_pty.cpp          PTY spawn/read/write/resize/status tests
 tests/test_app_pty.cpp      offscreen app + PTY shell output/title/DSR tests
 tests/test_resize.cpp       window resize/reflow, PTY winsize, 1x1 clamp tests
 tests/test_keyboard.cpp     SDL key encoding + PTY keyboard integration tests
+tests/test_mouse.cpp        scrollback wheel, mouse tracking, focus reporting tests
 tests/test_atlas.cpp        CLI: dumps the full atlas to PNG
 tests/test_atlas_image.cpp  CLI: reads the dumped PNG back and verifies it
 tests/test_specimen.cpp     CLI: renders the laid-out specimen sheet to PNG

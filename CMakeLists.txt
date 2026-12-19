@@ -152,6 +152,13 @@ if(BUILD_TESTING)
   add_test(NAME zordak_keyboard_tests COMMAND zordak_keyboard_tests)
   set_tests_properties(zordak_keyboard_tests PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=offscreen"
                                                          TIMEOUT 30)
+
+  add_executable(zordak_mouse_tests tests/test_mouse.cpp)
+  target_link_libraries(zordak_mouse_tests PRIVATE zordak_app_lib)
+  enable_warnings(zordak_mouse_tests)
+  add_test(NAME zordak_mouse_tests COMMAND zordak_mouse_tests)
+  set_tests_properties(zordak_mouse_tests PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=offscreen"
+                                                  TIMEOUT 30)
 endif()
 
 install(TARGETS zordak RUNTIME DESTINATION bin)
