@@ -7,6 +7,10 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(ZORDAK_WARNINGS_AS_ERRORS "Treat warnings as errors" OFF)
+# Consumed as a library by another project (minority-bryce): build only
+# zordak_lib plus an installable CMake package, so the app, its SDL/OpenGL
+# layer and the test suite do not leak into the consumer's build.
+option(ZORDAK_LIBRARY_ONLY "Build only zordak_lib and its installable package" OFF)
 
 set(WARNINGS -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Wnon-virtual-dtor)
 if(ZORDAK_WARNINGS_AS_ERRORS)
@@ -56,12 +60,26 @@ configure_file(
 add_library(zordak_lib src/text.cpp src/zoom.cpp src/terminal.cpp src/terminal_frame.cpp
                        src/pty.cpp)
 target_include_directories(zordak_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(zordak_lib PRIVATE PkgConfig::FREETYPE ${GHOSTTY_VT_STATIC_TARGET})
-if(UNIX AND NOT APPLE)
-  target_link_libraries(zordak_lib PRIVATE util)
+if(ZORDAK_LIBRARY_ONLY)
+  # In library-only mode zordak_lib is linked statically by the consumer, so
+  # FreeType and util must be part of its interface to survive the final link.
+  # This branch is the supported way minority-bryce consumes zordak: an
+  # add_subdirectory() on a sibling checkout, which also builds the pinned
+  # ghostty-vt here rather than requiring it to be installed first.
+  target_link_libraries(zordak_lib PRIVATE ${GHOSTTY_VT_STATIC_TARGET})
+  target_link_libraries(zordak_lib PUBLIC PkgConfig::FREETYPE)
+  if(UNIX AND NOT APPLE)
+    target_link_libraries(zordak_lib PUBLIC util)
+  endif()
+else()
+  target_link_libraries(zordak_lib PRIVATE PkgConfig::FREETYPE ${GHOSTTY_VT_STATIC_TARGET})
+  if(UNIX AND NOT APPLE)
+    target_link_libraries(zordak_lib PRIVATE util)
+  endif()
 endif()
 enable_warnings(zordak_lib)
 
+if(NOT ZORDAK_LIBRARY_ONLY)
 add_library(zordak_app_lib STATIC src/app.cpp src/config.cpp src/gl.cpp src/input.cpp)
 target_include_directories(zordak_app_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(zordak_app_lib PUBLIC zordak_lib PkgConfig::SDL2)
@@ -72,7 +90,7 @@ target_link_libraries(zordak PRIVATE zordak_app_lib)
 enable_warnings(zordak)
 
 include(CTest)
-if(BUILD_TESTING)
+if(BUILD_TESTING AND NOT ZORDAK_LIBRARY_ONLY)
   # Every test is a standalone executable with its own main(). Tests that need a
   # GL context run offscreen; the rest are headless.
   function(zordak_test name source library)
@@ -138,9 +156,5 @@ target_include_directories(font_quality_golden PRIVATE ${CMAKE_CURRENT_SOURCE_DI
 enable_warnings(font_quality_golden)
 
 install(TARGETS zordak RUNTIME DESTINATION bin)
-install(FILES
-  assets/MonofurNerdFontMono-Regular.ttf
-  assets/MonofurNerdFontMono-Bold.ttf
-  assets/MonofurNerdFontMono-Italic.ttf
-  assets/Monofur-LICENSE.txt
-  DESTINATION bin)
+endif()  # NOT ZORDAK_LIBRARY_ONLY
+
