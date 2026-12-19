@@ -3,7 +3,6 @@ name: ci-image
 on:
   workflow_dispatch:
   push:
-    branches: [master]
     paths:
       - '.github/ci/Dockerfile'
       - '.github/workflows/ci-image.yml'
