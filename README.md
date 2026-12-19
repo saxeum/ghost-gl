@@ -40,7 +40,8 @@ make clean
 Current app behavior:
 
 - Launches the user's shell (`$SHELL`, passwd fallback, `/bin/sh`) on a PTY and
-  displays prompt/output live; window title follows OSC title changes.
+  displays prompt/output live; window title follows OSC title changes. Window
+  resize reflows the grid and updates the PTY winsize (clamped to at least 1x1).
 - **Esc** or **Ctrl+Q** — quit.
 - Keyboard/mouse input, zoom, and scrollback navigation arrive in later issues.
 
@@ -75,6 +76,7 @@ tests/test_terminal_frame.cpp headless frame conversion/style/color tests
 tests/test_window.cpp       offscreen GL grid, text, cursor pixel checks
 tests/test_pty.cpp          PTY spawn/read/write/resize/status tests
 tests/test_app_pty.cpp      offscreen app + PTY shell output/title/DSR tests
+tests/test_resize.cpp       window resize/reflow, PTY winsize, 1x1 clamp tests
 tests/test_atlas.cpp        CLI: dumps the full atlas to PNG
 tests/test_atlas_image.cpp  CLI: reads the dumped PNG back and verifies it
 tests/test_specimen.cpp     CLI: renders the laid-out specimen sheet to PNG

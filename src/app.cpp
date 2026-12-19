@@ -577,6 +577,11 @@ bool App::sync_grid(int font_px, int drawable_width, int drawable_height, std::s
   }
 
   refresh_frame();
+  if (log_events_) {
+    std::fprintf(stderr, "[resize] grid=%dx%d cell=%dx%d drawable=%dx%d\n", cols_, rows_, cell_w_,
+                 cell_h_, drawable_width, drawable_height);
+    std::fflush(stderr);
+  }
   return true;
 }
 
@@ -712,6 +717,12 @@ bool App::handle_event(const SDL_Event& event) {
     }
   }
   return true;
+}
+
+void App::resize_window(int width, int height) {
+  if (window_ != nullptr) {
+    SDL_SetWindowSize(window_, std::max(1, width), std::max(1, height));
+  }
 }
 
 void App::feed(std::string_view bytes) {

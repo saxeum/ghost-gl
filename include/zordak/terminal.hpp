@@ -144,6 +144,9 @@ class Terminal {
   /// Sets the cursor shape restored by DECSCUSR 0 (default cursor style).
   void set_default_cursor_style(CursorStyle style);
 
+  /// Scrolls the viewport by delta rows (negative scrolls up into scrollback).
+  void scroll_viewport_delta(std::intptr_t delta_rows);
+
   /// Callback for terminal responses written back to the PTY (DSR, DA, etc.).
   void set_write_pty_callback(std::function<void(std::string_view)> callback);
 
