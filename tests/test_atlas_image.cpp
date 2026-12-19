@@ -1,4 +1,4 @@
-#include "ghost_gl/text.hpp"
+#include "zordak/text.hpp"
 
 #include <png.h>
 
@@ -15,7 +15,7 @@ std::uint8_t blend_channel(int clear, int ink, int channel_clear, int channel_in
   return static_cast<std::uint8_t>((channel_clear * clear + channel_ink * ink + 127) / 255);
 }
 
-bool read_and_verify(const std::string& image_path, const ghost_gl::Atlas& atlas,
+bool read_and_verify(const std::string& image_path, const zordak::Atlas& atlas,
                      std::string& error) {
   png_image image{};
   image.version = PNG_IMAGE_VERSION;
@@ -96,9 +96,9 @@ int main(int argc, char** argv) {
   }
   const std::string image_path = argv[3];
 
-  ghost_gl::Mesh mesh;
+  zordak::Mesh mesh;
   std::string error;
-  if (!ghost_gl::build_text(font_path, "A", pixel_size, 0, mesh, error)) {
+  if (!zordak::build_text(font_path, "A", pixel_size, 0, mesh, error)) {
     std::fprintf(stderr, "atlas build failed: %s\n", error.c_str());
     return 1;
   }

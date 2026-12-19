@@ -2,7 +2,7 @@
 
 #include <SDL.h>
 
-namespace ghost_gl::gl {
+namespace zordak::gl {
 
 ViewportProc Viewport = nullptr;
 ClearColorProc ClearColor = nullptr;
@@ -104,4 +104,4 @@ bool load(std::string& error) {
          load_fn(DrawArrays, "glDrawArrays", error) && load_fn(ReadPixels, "glReadPixels", error);
 }
 
-}  // namespace ghost_gl::gl
+}  // namespace zordak::gl

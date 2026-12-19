@@ -1,4 +1,4 @@
-#include "ghost_gl/text.hpp"
+#include "zordak/text.hpp"
 
 #include <cstdlib>
 #include <iostream>
@@ -32,9 +32,9 @@ void expect_eq(std::size_t actual, std::size_t expected, const char* what) {
 }  // namespace
 
 int main() {
-  ghost_gl::Mesh mesh;
+  zordak::Mesh mesh;
   std::string error;
-  const bool ok = ghost_gl::build_text(GHOST_GL_TEST_FONT, "Hello,\nworld!", 120, 80, mesh, error);
+  const bool ok = zordak::build_text(ZORDAK_TEST_FONT, "Hello,\nworld!", 120, 80, mesh, error);
   expect(ok, "build_text succeeds");
   expect(error.empty(), "no error message");
 
@@ -56,7 +56,7 @@ int main() {
   expect(mesh.height > 160, "canvas taller than margins");
 
   bool uv_and_bounds_ok = true;
-  for (const ghost_gl::Vertex& vertex : mesh.vertices) {
+  for (const zordak::Vertex& vertex : mesh.vertices) {
     if (vertex.x < 0.0f || vertex.y < 0.0f || vertex.x > static_cast<float>(mesh.width) ||
         vertex.y > static_cast<float>(mesh.height) || vertex.u < 0.0f || vertex.u > 1.0f ||
         vertex.v < 0.0f || vertex.v > 1.0f) {
@@ -66,18 +66,18 @@ int main() {
   expect(uv_and_bounds_ok, "vertices in canvas and UVs in [0,1]");
 
   // A larger pixel size produces a larger mesh.
-  ghost_gl::Mesh large;
+  zordak::Mesh large;
   std::string large_error;
-  expect(ghost_gl::build_text(GHOST_GL_TEST_FONT, "Hello,\nworld!", 180, 80, large, large_error),
+  expect(zordak::build_text(ZORDAK_TEST_FONT, "Hello,\nworld!", 180, 80, large, large_error),
          "large build succeeds");
   expect(large.width > mesh.width, "larger size widens mesh");
   expect(large.height > mesh.height, "larger size heightens mesh");
 
   // A missing font file fails cleanly.
-  ghost_gl::Mesh missing;
+  zordak::Mesh missing;
   std::string missing_error;
   expect(
-      !ghost_gl::build_text("/definitely/missing/font.ttf", "Hi", 40, 10, missing, missing_error),
+      !zordak::build_text("/definitely/missing/font.ttf", "Hi", 40, 10, missing, missing_error),
       "missing font fails");
   expect(!missing_error.empty(), "missing font sets error");
 

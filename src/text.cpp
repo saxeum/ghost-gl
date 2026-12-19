@@ -1,4 +1,4 @@
-#include "ghost_gl/text.hpp"
+#include "zordak/text.hpp"
 
 #include <ft2build.h>
 #include FT_FREETYPE_H
@@ -7,7 +7,7 @@
 #include <array>
 #include <cstddef>
 
-namespace ghost_gl {
+namespace zordak {
 namespace {
 
 constexpr std::size_t kFirstChar = 32;
@@ -205,4 +205,4 @@ bool build_text(const std::string& font_path, std::string_view message, int pixe
   return true;
 }
 
-}  // namespace ghost_gl
+}  // namespace zordak

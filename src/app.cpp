@@ -7,11 +7,11 @@
 #include <string_view>
 #include <utility>
 
-#include "ghost_gl/specimen.hpp"
-#include "ghost_gl/zoom.hpp"
+#include "zordak/specimen.hpp"
+#include "zordak/zoom.hpp"
 #include "gl.hpp"
 
-namespace ghost_gl {
+namespace zordak {
 namespace {
 
 constexpr float kPanStep = 80.0f;
@@ -144,7 +144,7 @@ GLuint compile_shader(GLenum type, std::string_view source) {
     char log[1024] = {};
     GLsizei log_length = 0;
     gl::GetShaderInfoLog(shader, static_cast<GLsizei>(sizeof(log)), &log_length, log);
-    std::fprintf(stderr, "ghost_gl: shader compile failed: %s\n", log);
+    std::fprintf(stderr, "zordak: shader compile failed: %s\n", log);
     gl::DeleteShader(shader);
     return 0;
   }
@@ -175,7 +175,7 @@ GLuint build_program() {
     char log[1024] = {};
     GLsizei log_length = 0;
     gl::GetProgramInfoLog(program, static_cast<GLsizei>(sizeof(log)), &log_length, log);
-    std::fprintf(stderr, "ghost_gl: program link failed: %s\n", log);
+    std::fprintf(stderr, "zordak: program link failed: %s\n", log);
     gl::DeleteProgram(program);
     return 0;
   }
@@ -214,7 +214,7 @@ bool App::init(const AppOptions& options, std::string& error) {
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
   SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
 
-  window_ = SDL_CreateWindow("ghost-gl", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+  window_ = SDL_CreateWindow("zordak", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                              options.window_width, options.window_height,
                              SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
   if (window_ == nullptr) {
@@ -233,7 +233,7 @@ bool App::init(const AppOptions& options, std::string& error) {
   SDL_GL_SetSwapInterval(1);
   SDL_RaiseWindow(window_);
   if (log_events_) {
-    std::fprintf(stderr, "ghost-gl: window id=%u focused=%d, logging SDL events\n",
+    std::fprintf(stderr, "zordak: window id=%u focused=%d, logging SDL events\n",
                  static_cast<unsigned>(SDL_GetWindowID(window_)),
                  (SDL_GetWindowFlags(window_) & SDL_WINDOW_INPUT_FOCUS) != 0 ? 1 : 0);
     std::fflush(stderr);
@@ -325,7 +325,7 @@ void App::shutdown() {
 }
 
 void App::update_title() {
-  const std::string title = "ghost-gl - " + std::to_string(zoom_px_) + " px";
+  const std::string title = "zordak - " + std::to_string(zoom_px_) + " px";
   SDL_SetWindowTitle(window_, title.c_str());
 }
 
@@ -532,4 +532,4 @@ bool App::read_pixels(std::vector<std::uint8_t>& rgb, int& width, int& height,
   return true;
 }
 
-}  // namespace ghost_gl
+}  // namespace zordak

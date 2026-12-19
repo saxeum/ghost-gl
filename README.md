@@ -1,8 +1,8 @@
-# ghost-gl
+# zordak
 
 An OpenGL terminal emulator built on **libghostty-vt** (C++20 / SDL2 / FreeType /
 OpenGL). Ghostty owns the terminal state (parsing, grid, scrollback, reflow,
-styles, modes, input encoding); ghost-gl will own the PTY, window, OpenGL
+styles, modes, input encoding); zordak will own the PTY, window, OpenGL
 renderer, and the user interface around it.
 
 > **Current status:** this repository starts from the [`zoom-gl`](https://github.com/saxeum/zoom-gl)
@@ -39,7 +39,7 @@ Current baseline controls (specimen viewer, to be replaced by terminal input):
 - **Arrow keys** — pan; **Ctrl+0** — reset zoom to 40 px and recenter
 - **Esc** or **Ctrl+Q** — quit
 
-Event logging: `make run` passes `--log-events` by default; run `./build/ghost_gl`
+Event logging: `make run` passes `--log-events` by default; run `./build/zordak`
 without the flag for normal silent use, or `LOG_EVENTS=0 make run`.
 
 Useful overrides: `BUILD_TYPE=Release`, `BUILD_DIR=build-release`,
@@ -48,11 +48,11 @@ Useful overrides: `BUILD_TYPE=Release`, `BUILD_DIR=build-release`,
 ## Layout
 
 ```
-CMakeLists.txt              ghost_gl_lib + ghost_gl + tests/tools
+CMakeLists.txt              zordak_lib + zordak + tests/tools
 assets/MonofurNerdFontMono-Regular.ttf  font loaded at runtime
-include/ghost_gl/text.hpp    FreeType atlas + textured mesh API
-include/ghost_gl/specimen.hpp shared specimen text
-include/ghost_gl/zoom.hpp    pure zoom-step and pan-clamping helpers
+include/zordak/text.hpp    FreeType atlas + textured mesh API
+include/zordak/specimen.hpp shared specimen text
+include/zordak/zoom.hpp    pure zoom-step and pan-clamping helpers
 src/text.cpp                glyph baking, shelf packing, layout, UVs
 src/zoom.cpp                zoom levels, pan clamp, center preservation
 src/gl.hpp / src/gl.cpp     runtime loader for the GL functions used
@@ -66,7 +66,7 @@ tests/test_atlas_image.cpp  CLI: reads the dumped PNG back and verifies it
 tests/test_specimen.cpp     CLI: renders the laid-out specimen sheet to PNG
 ```
 
-`ghost_gl_lib` has no SDL or OpenGL dependency (it uses FreeType on the CPU), so
+`zordak_lib` has no SDL or OpenGL dependency (it uses FreeType on the CPU), so
 its tests run headless. `make` copies the font next to the executable; the
 program locates it with `SDL_GetBasePath()`. See `assets/README.md` for font
 attribution.

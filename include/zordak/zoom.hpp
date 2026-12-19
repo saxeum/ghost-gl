@@ -2,7 +2,7 @@
 
 #include <array>
 
-namespace ghost_gl {
+namespace zordak {
 
 inline constexpr int kDefaultZoomPx = 40;
 inline constexpr std::array<int, 18> kZoomLevels{12, 14, 16, 18, 20, 24,  28,  32,  40,
@@ -29,4 +29,4 @@ void preserve_center(int old_viewport_width, int old_viewport_height, int new_vi
                      int new_viewport_height, int old_content_width, int old_content_height,
                      int new_content_width, int new_content_height, float& pan_x, float& pan_y);
 
-}  // namespace ghost_gl
+}  // namespace zordak
