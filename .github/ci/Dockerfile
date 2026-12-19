@@ -40,6 +40,7 @@ RUN curl -sSLo /tmp/zig.tar.xz \
        cmake -S /opt/ghostty-src -B /tmp/ghostty-build \
          -DCMAKE_BUILD_TYPE=Release \
          -DCMAKE_INSTALL_PREFIX=/usr/local \
+         "-DGHOSTTY_ZIG_BUILD_FLAGS=-Dtarget=x86_64-linux-gnu;-Dcpu=baseline" \
     && cmake --build /tmp/ghostty-build \
     && cmake --install /tmp/ghostty-build \
     && rm -rf /tmp/zig-x86_64-linux-* /tmp/zig.tar.xz /tmp/ghostty* /opt/ghostty-src /root/.cache/zig \
