@@ -51,9 +51,10 @@ Current app behavior:
   libghostty-vt and written to the PTY. Plain Esc and Ctrl+Q go to programs
   (useful for `vim`, `cat`).
 - **Ctrl+Shift+Q** — quit the app.
-- Mouse wheel scrolls the scrollback viewport when mouse tracking is off, or is
-  forwarded to programs with mouse tracking enabled; focus gain/loss is reported
-  when mode 1004 is enabled.
+- Mouse wheel scrolls the scrollback viewport when mouse tracking is off; on the
+  alternate screen with alternate-scroll mode (1007) it sends cursor keys
+  (so `less`/`vim` scroll), otherwise tracking apps receive mouse events; focus
+  gain/loss is reported when mode 1004 is enabled.
 - Zoom and text selection arrive in later issues.
 
 Event logging: `make run` passes `--log-events` by default; run `./build/zordak`

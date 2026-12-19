@@ -182,6 +182,50 @@ void test_mouse_tracking_click_and_wheel_encoded() {
   app.shutdown();
 }
 
+void test_wheel_scrollback_with_pty_output() {
+  zordak::App app;
+  std::string error;
+  const std::vector<std::string> command{
+      "/bin/sh", "-c",
+      "i=0; while [ $i -lt 50 ]; do i=$((i+1)); printf 'line%02d\\n' $i; done; sleep 2"};
+  expect(init_pty_app(app, 800, 600, command, error), "init PTY scrollback app");
+  expect(pump_until_text(app, "line50", error), "PTY long output arrives");
+  expect(pump_frame(app, error), "render PTY scrollback frame");
+  const std::string before = first_line(app.viewport_text());
+  expect(before.find("line") == 0, "viewport top has a line");
+  send_wheel(app, 0, 1, 100, 100);
+  expect(pump_frame(app, error), "render PTY wheel up");
+  const std::string after = first_line(app.viewport_text());
+  expect(after != before && after.find("line") == 0, "PTY wheel up scrolls viewport");
+  send_wheel(app, 0, -1, 100, 100);
+  expect(pump_frame(app, error), "render PTY wheel down");
+  expect(first_line(app.viewport_text()) == before, "PTY wheel down returns to bottom");
+  app.shutdown();
+}
+
+void test_alternate_scroll_sends_cursor_keys() {
+  zordak::App app;
+  std::string error;
+  const std::vector<std::string> command{
+      "/bin/sh", "-c",
+      "stty -icanon -echo min 1 time 0; "
+      "printf '\\033[?1049h\\033[?1007hREADY'; "
+      "dd bs=1 count=6 2>/dev/null | od -An -v -tx1 | tr -d ' \\n'; printf END"};
+  expect(init_pty_app(app, 800, 600, command, error), "init alternate scroll app");
+  expect(pump_until_text(app, "READY", error), "alternate scroll app ready");
+  send_wheel(app, 0, 1, 100, 100);
+  send_wheel(app, 0, -1, 100, 100);
+  const bool done = pump_until_text(app, "END", error);
+  expect(done, "alternate scroll child received cursor keys");
+  if (!done) {
+    std::fprintf(stderr, "alternate scroll error: %s text=[%s]\n", error.c_str(),
+                 app.terminal_text().c_str());
+  }
+  expect(app.terminal_text().find("1b5b411b5b42") != std::string::npos,
+         "alternate scroll wheel up/down sends arrow keys");
+  app.shutdown();
+}
+
 void test_focus_reporting_sequences() {
   zordak::App app;
   std::string error;
@@ -216,7 +260,9 @@ void test_focus_reporting_sequences() {
 int main() {
   test_terminal_modes_and_focus_encoding();
   test_wheel_scrollback_without_tracking();
+  test_wheel_scrollback_with_pty_output();
   test_mouse_tracking_click_and_wheel_encoded();
+  test_alternate_scroll_sends_cursor_keys();
   test_focus_reporting_sequences();
 
   if (failures != 0) {

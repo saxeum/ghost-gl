@@ -153,6 +153,9 @@ class Terminal {
   /// Whether any mouse tracking mode (X10/normal/button/any) is enabled.
   [[nodiscard]] bool mouse_tracking_enabled() const;
 
+  /// Whether the alternate screen buffer is active.
+  [[nodiscard]] bool alternate_screen_active() const;
+
   /// Callback for terminal responses written back to the PTY (DSR, DA, etc.).
   void set_write_pty_callback(std::function<void(std::string_view)> callback);
 

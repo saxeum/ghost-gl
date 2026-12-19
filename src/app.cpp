@@ -832,9 +832,21 @@ bool App::handle_event(const SDL_Event& event) {
       return true;
     }
     if (terminal_ && wheel_y != 0) {
-      constexpr int kScrollLinesPerNotch = 3;
-      terminal_->scroll_viewport_delta(static_cast<std::intptr_t>(-wheel_y) * kScrollLinesPerNotch);
-      grid_dirty_ = true;
+      if (terminal_->alternate_screen_active() && terminal_->mode_enabled(1007, false)) {
+        // Alternate scroll mode: send cursor keys to the alternate-screen app.
+        const Key key = wheel_y > 0 ? Key::ArrowUp : Key::ArrowDown;
+        for (int i = 0; i < std::abs(wheel_y); ++i) {
+          KeyEvent key_event;
+          key_event.key = key;
+          key_event.action = KeyAction::Press;
+          send_key_event(key_event);
+        }
+      } else {
+        constexpr int kScrollLinesPerNotch = 3;
+        terminal_->scroll_viewport_delta(static_cast<std::intptr_t>(-wheel_y) *
+                                         kScrollLinesPerNotch);
+        grid_dirty_ = true;
+      }
     }
     return true;
   }

@@ -562,6 +562,13 @@ bool Terminal::mouse_tracking_enabled() const {
   return value;
 }
 
+bool Terminal::alternate_screen_active() const {
+  GhosttyTerminalScreen screen = GHOSTTY_TERMINAL_SCREEN_PRIMARY;
+  check(ghostty_terminal_get(impl_->handle, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen),
+        "ghostty_terminal_get(active_screen)");
+  return screen == GHOSTTY_TERMINAL_SCREEN_ALTERNATE;
+}
+
 void Terminal::set_default_cursor_style(CursorStyle style) {
   const GhosttyCursorStyle cursor_style = from_cursor_style(style);
   check(
