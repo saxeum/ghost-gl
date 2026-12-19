@@ -133,7 +133,7 @@ void test_wheel_scrollback_without_tracking() {
   app.feed(content);
   expect(pump_frame(app, error), "render scrollback initial frame");
   expect(app.grid_rows() == 20, "grid rows 20 at 800x600");
-  expect(first_line(app.viewport_text()).find("line10") == 0, "viewport starts at line10");
+  expect(first_line(app.viewport_text()).starts_with("line10"), "viewport starts at line10");
   std::vector<std::uint8_t> before_rgb;
   int before_w = 0;
   int before_h = 0;
@@ -141,7 +141,7 @@ void test_wheel_scrollback_without_tracking() {
 
   send_wheel(app, 0, 1, 100, 100);
   expect(pump_frame(app, error), "render after wheel up");
-  expect(first_line(app.viewport_text()).find("line07") == 0,
+  expect(first_line(app.viewport_text()).starts_with("line07"),
          "wheel up scrolls viewport back three rows");
   std::vector<std::uint8_t> after_rgb;
   int after_w = 0;
@@ -151,7 +151,8 @@ void test_wheel_scrollback_without_tracking() {
 
   send_wheel(app, 0, -1, 100, 100);
   expect(pump_frame(app, error), "render after wheel down");
-  expect(first_line(app.viewport_text()).find("line10") == 0, "wheel down scrolls back to bottom");
+  expect(first_line(app.viewport_text()).starts_with("line10"),
+         "wheel down scrolls back to bottom");
   app.shutdown();
 }
 
@@ -194,11 +195,11 @@ void test_wheel_scrollback_with_pty_output() {
   expect(pump_until_text(app, "line50", error), "PTY long output arrives");
   expect(pump_frame(app, error), "render PTY scrollback frame");
   const std::string before = first_line(app.viewport_text());
-  expect(before.find("line") == 0, "viewport top has a line");
+  expect(before.starts_with("line"), "viewport top has a line");
   send_wheel(app, 0, 1, 100, 100);
   expect(pump_frame(app, error), "render PTY wheel up");
   const std::string after = first_line(app.viewport_text());
-  expect(after != before && after.find("line") == 0, "PTY wheel up scrolls viewport");
+  expect(after != before && after.starts_with("line"), "PTY wheel up scrolls viewport");
   send_wheel(app, 0, -1, 100, 100);
   expect(pump_frame(app, error), "render PTY wheel down");
   expect(first_line(app.viewport_text()) == before, "PTY wheel down returns to bottom");

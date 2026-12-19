@@ -259,13 +259,13 @@ void test_scrollback_offset_preserved_on_resize() {
   zordak::Terminal terminal(6, 3);
   zordak::RenderState render;
   terminal.vt_write("line0\r\nline1\r\nline2\r\nline3\r\nline4\r\nline5");
-  expect(frame_row_text(terminal, render, 0).find("line3") == 0, "starts at bottom viewport");
+  expect(frame_row_text(terminal, render, 0).starts_with("line3"), "starts at bottom viewport");
   terminal.scroll_viewport_delta(-2);
-  expect(frame_row_text(terminal, render, 0).find("line1") == 0, "scrolled up two rows");
+  expect(frame_row_text(terminal, render, 0).starts_with("line1"), "scrolled up two rows");
   terminal.resize(8, 3, 8, 16);
-  expect(frame_row_text(terminal, render, 0).find("line1") == 0,
+  expect(frame_row_text(terminal, render, 0).starts_with("line1"),
          "scrollback offset preserved when widening");
-  expect(frame_row_text(terminal, render, 2).find("line3") == 0,
+  expect(frame_row_text(terminal, render, 2).starts_with("line3"),
          "bottom scrolled line stays in view");
 }
 

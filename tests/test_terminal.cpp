@@ -188,7 +188,7 @@ void test_scrollback_and_resize() {
   terminal.vt_write("a\r\nb\r\nc\r\nd\r\ne");
   expect_eq(static_cast<int>(terminal.scrollback_rows()), 3, "scrollback rows after scrolling");
   const std::string all = terminal.plain_text();
-  expect(all.find("a") != std::string::npos && all.find("e") != std::string::npos,
+  expect(all.find('a') != std::string::npos && all.find('e') != std::string::npos,
          "formatter includes scrollback and screen");
   zordak::RenderState scroll_render;
   scroll_render.update(terminal);

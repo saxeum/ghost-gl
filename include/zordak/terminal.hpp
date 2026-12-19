@@ -175,7 +175,7 @@ class Terminal {
                                           std::uint32_t& cell_width, std::uint32_t& cell_height)>;
   void set_size_callback(SizeCallback callback);
 
-  enum class ClipboardLocation { Standard, Selection, Primary };
+  enum class ClipboardLocation : std::uint8_t { Standard, Selection, Primary };
   struct ClipboardContent {
     std::string mime;
     std::string data;
@@ -191,7 +191,7 @@ class Terminal {
   void set_clipboard_read_callback(ClipboardReadCallback callback);
   void set_clipboard_write_callback(ClipboardWriteCallback callback);
 
-  enum class PasteOutcome { Pasted, Empty, UnsafeRejected, Error };
+  enum class PasteOutcome : std::uint8_t { Pasted, Empty, UnsafeRejected, Error };
   /// Pastes text through the terminal's modes (bracketed paste, Kitty paste
   /// events) by streaming encoded output to the write_pty callback.
   [[nodiscard]] PasteOutcome paste(std::string_view text, bool allow_unsafe = false);
@@ -222,7 +222,7 @@ class Terminal {
 };
 
 /// Key event phase.
-enum class KeyAction { Press, Repeat, Release };
+enum class KeyAction : std::uint8_t { Press, Repeat, Release };
 
 /// Keyboard modifier state (with optional right-side bits).
 struct KeyMods {
@@ -239,7 +239,7 @@ struct KeyMods {
 };
 
 /// Layout-independent physical keys mapped to libghostty-vt keys.
-enum class Key {
+enum class Key : std::uint8_t {
   Unidentified,
   A,
   B,
@@ -387,9 +387,9 @@ class KeyEncoder {
 /// Encodes focus gained/lost (mode 1004) sequences: CSI I / CSI O.
 [[nodiscard]] std::string encode_focus_event(bool gained);
 
-enum class MouseAction { Press, Release, Motion };
+enum class MouseAction : std::uint8_t { Press, Release, Motion };
 
-enum class MouseButton {
+enum class MouseButton : std::uint8_t {
   None,
   Left,
   Right,

@@ -240,17 +240,23 @@ void push_underline(std::vector<GridVertex>& vertices, UnderlineStyle style, flo
     case UnderlineStyle::Curly: {
       const float y = std::clamp(baseline + t, py0, std::max(py0, py1 - 2.0f * t));
       const float step = std::max(3.0f, t * 2.0f);
-      int index = 0;
-      for (float x = x0; x < x1; x += step, ++index) {
+      const int segments = std::max(1, static_cast<int>(std::ceil((x1 - x0) / step)));
+      for (int i = 0; i < segments; ++i) {
+        const float x = x0 + static_cast<float>(i) * step;
+        if (x >= x1) break;
         const float seg_end = std::min(x1, x + step);
-        const float sy = (index % 2 == 0) ? y : y + t;
+        const float sy = (i % 2 == 0) ? y : y + t;
         push_solid(vertices, x, sy, seg_end, std::min(py1, sy + t), solid_u, solid_v, color);
       }
       return;
     }
     case UnderlineStyle::Dotted: {
       const float y = std::min(py1 - t, baseline + t);
-      for (float x = x0; x < x1; x += t * 2.0f) {
+      const float step = t * 2.0f;
+      const int segments = std::max(1, static_cast<int>(std::ceil((x1 - x0) / step)));
+      for (int i = 0; i < segments; ++i) {
+        const float x = x0 + static_cast<float>(i) * step;
+        if (x >= x1) break;
         push_solid(vertices, x, y, std::min(x1, x + t), std::min(py1, y + t), solid_u, solid_v,
                    color);
       }
@@ -259,7 +265,11 @@ void push_underline(std::vector<GridVertex>& vertices, UnderlineStyle style, flo
     case UnderlineStyle::Dashed: {
       const float y = std::min(py1 - t, baseline + t);
       const float dash = std::max(3.0f, t * 3.0f);
-      for (float x = x0; x < x1; x += dash + t) {
+      const float step = dash + t;
+      const int segments = std::max(1, static_cast<int>(std::ceil((x1 - x0) / step)));
+      for (int i = 0; i < segments; ++i) {
+        const float x = x0 + static_cast<float>(i) * step;
+        if (x >= x1) break;
         push_solid(vertices, x, y, std::min(x1, x + dash), std::min(py1, y + t), solid_u, solid_v,
                    color);
       }
@@ -614,7 +624,6 @@ void App::paste_clipboard() {
         break;
       case Terminal::PasteOutcome::Error:
       default:
-        name = "error";
         break;
     }
     std::fprintf(stderr, "[paste] %s (%zu byte(s))\n", name, text.size());
@@ -648,7 +657,7 @@ void App::install_terminal_callbacks() {
     return true;
   });
   terminal_->set_clipboard_read_callback([this](std::string_view mime, std::string& out) {
-    if (mime.rfind("text/", 0) != 0 && mime != "UTF8_STRING" && mime != "STRING") {
+    if (!mime.starts_with("text/") && mime != "UTF8_STRING" && mime != "STRING") {
       return false;
     }
     char* clipboard = SDL_GetClipboardText();
@@ -676,7 +685,7 @@ void App::install_terminal_callbacks() {
           return SDL_SetClipboardText("") == 0;
         }
         for (const Terminal::ClipboardContent& entry : contents) {
-          if (entry.mime.rfind("text/", 0) == 0) {
+          if (entry.mime.starts_with("text/")) {
             if (log_events_) {
               std::fprintf(stderr, "[clipboard] write %zu byte(s) (%s)\n", entry.data.size(),
                            entry.mime.c_str());
@@ -823,8 +832,8 @@ void App::build_vertices() {
       continue;
     }
     const int row_cols = std::min(cols_, static_cast<int>(row.cells.size()));
-    const float py0 = static_cast<float>(row.viewport_y * cell_h_);
-    const float py1 = py0 + static_cast<float>(cell_h_);
+    const auto py0 = static_cast<float>(row.viewport_y * cell_h_);
+    const auto py1 = py0 + static_cast<float>(cell_h_);
 
     const auto effective_bg = [](const FrameCell& cell) {
       return cell.selected ? cell.fg : cell.bg;

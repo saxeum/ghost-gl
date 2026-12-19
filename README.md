@@ -2,8 +2,8 @@
 
 An OpenGL terminal emulator built on **libghostty-vt** (C++20 / SDL2 / FreeType /
 OpenGL). Ghostty owns the terminal state (parsing, grid, scrollback, reflow,
-styles, modes, input encoding); zordak will own the PTY, window, OpenGL
-renderer, and the user interface around it.
+styles, modes, input encoding); zordak owns the PTY, window, OpenGL renderer,
+configuration, and the user interface around it.
 
 > **Current status:** the app spawns the user's shell on a POSIX PTY, renders its
 > libghostty-vt terminal state on an OpenGL cell grid (FreeType glyph atlas,
@@ -28,7 +28,9 @@ renderer, and the user interface around it.
   1.1.0; development snapshots before the release lack builtins it uses).
   `libghostty-vt` 1.1.0 is fetched at configure time by URL + SHA256 and
   built through its CMake wrapper with `zig build`, so Zig must be on `PATH`.
-- `clang-format` and `clang-tidy` for `make format` / `make lint`
+- Linux `libutil`/`forkpty` support (provided by libc6-dev; linked automatically)
+- `clang-format` and `clang-tidy` for `make format` / `make lint` (not needed for
+  a plain build/test)
 
 ## Usage
 
@@ -67,9 +69,6 @@ Current app behavior:
   alternate screen with alternate-scroll mode (1007) it sends cursor keys
   (so `less`/`vim` scroll), otherwise tracking apps receive mouse events; focus
   gain/loss is reported when mode 1004 is enabled.
-- Text selection, clipboard, and zoom controls are wired; scrollbar/mouse-drag
-  polish and final docs arrive in later issues.
-
 Event logging: `make run` passes `--log-events` by default; run `./build/zordak`
 without the flag for normal silent use, or `LOG_EVENTS=0 make run`.
 
@@ -94,17 +93,37 @@ overrides the terminal default foreground/background (and default cursor color
 uses the themed foreground); the ANSI palette comes from libghostty-vt's
 defaults.
 
+## Architecture & scope
+
+- **libghostty-vt owns terminal state**: parsing, grid/scrollback/reflow, styles,
+  modes, selection/clipboard state, and input mode queries. `src/terminal.cpp`
+  is the only file touching its C API; `src/terminal_frame.cpp` converts render
+  snapshots into the renderer-ready grid with resolved colors.
+- **zordak owns the host**: `src/pty.cpp` (POSIX PTY lifecycle and winsize),
+  `src/input.cpp` (SDL → key/mouse event mapping), `src/config.cpp` (theme
+  config), `src/text.cpp` (FreeType metrics + bounded glyph atlas cache), and
+  `src/app.cpp` (SDL window, event loop, OpenGL grid renderer).
+- **Known limits**: no HarfBuzz/complex script shaping yet (combining marks are
+  composed per codepoint with fallback glyphs); config themes only default
+  foreground/background, not the 256-color palette; no Kitty graphics/images,
+  hyperlinks, search, tabs/splits, IME composition UI, scrollbar handle, or
+  word/line selection gestures; POSIX hosts only (Linux/macOS headers; no
+  Windows ConPTY). Specimen/atlas tools remain for font tooling even though the
+  app renders the live terminal.
+
 ## Layout
 
 ```
 CMakeLists.txt              zordak_lib + zordak + tests/tools
-assets/MonofurNerdFontMono-Regular.ttf  font loaded at runtime
+assets/MonofurNerdFontMono-{Regular,Bold,Italic}.ttf  fonts loaded at runtime
+assets/Monofur-LICENSE.txt  monofur freeware license text
+assets/README.md           font attribution, fallback chain, shaping scope
 include/zordak/text.hpp    FreeType metrics, dynamic GlyphCache, mesh API
-include/zordak/zoom.hpp    pure zoom-step and pan-clamping helpers (used by tests)
+include/zordak/zoom.hpp    discrete zoom steps and pan-clamp helpers
 include/zordak/terminal.hpp RAII libghostty-vt terminal + render state wrapper
 include/zordak/terminal_frame.hpp renderer-ready grid model with resolved colors
 include/zordak/specimen.hpp shared specimen text (atlas/specimen tools)
-src/text.cpp                glyph baking, shelf packing, metrics, layout, UVs
+src/text.cpp                FreeType metrics, GlyphCache, atlas packing/eviction, text layout
 src/zoom.cpp                zoom levels, pan clamp, center preservation
 src/terminal.cpp            libghostty-vt C API isolation
 src/terminal_frame.cpp      snapshot -> TerminalFrame conversion

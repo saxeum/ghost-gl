@@ -34,7 +34,8 @@ void test_glyph_cache_lookup_and_metrics() {
   expect(cache.ascent() > 0 && cache.line_height() >= cache.ascent(), "font metrics");
   expect(cache.cell_width() > 0, "cell width based on monospace advance");
   expect(cache.atlas_width() == 256 && cache.atlas_height() == 256, "bounded atlas size");
-  expect(cache.atlas_pixels().size() == 256U * 256U, "atlas pixel buffer size");
+  expect(cache.atlas_pixels().size() == static_cast<std::size_t>(256) * 256U,
+         "atlas pixel buffer size");
   expect(cache.atlas_pixels()[0] == 255, "solid texel reserved at atlas origin");
 
   cache.begin_frame();
@@ -172,7 +173,8 @@ void test_glyph_cache_eviction_and_bounds() {
   zordak::GlyphCache cache;
   std::string error;
   expect(cache.init(ZORDAK_TEST_FONT, 30, 128, error), "init small atlas cache");
-  expect(cache.atlas_pixels().size() == 128U * 128U, "small atlas buffer bounded");
+  expect(cache.atlas_pixels().size() == static_cast<std::size_t>(128) * 128U,
+         "small atlas buffer bounded");
 
   for (int i = 0; i < 400; ++i) {
     char key[3];
@@ -184,7 +186,8 @@ void test_glyph_cache_eviction_and_bounds() {
     expect(glyph.width > 0 && glyph.height > 0, "eviction stress glyph has ink");
   }
   expect(cache.eviction_count() > 0, "atlas full triggers eviction");
-  expect(cache.atlas_pixels().size() == 128U * 128U, "atlas stays bounded after eviction");
+  expect(cache.atlas_pixels().size() == static_cast<std::size_t>(128) * 128U,
+         "atlas stays bounded after eviction");
   expect(cache.glyph_count() < 400, "glyph cache bounded after eviction");
 
   // A previously evicted key can be rasterised again and reused.

@@ -31,9 +31,10 @@ void expect_eq(const std::string& actual, const std::string& expected, const cha
 
 void expect_color(zordak::Color actual, zordak::Color expected, const char* what) {
   if (!(actual == expected)) {
-    std::cerr << "FAIL " << what << ": expected (" << int(expected.r) << "," << int(expected.g)
-              << "," << int(expected.b) << "), got (" << int(actual.r) << "," << int(actual.g)
-              << "," << int(actual.b) << ")\n";
+    std::cerr << "FAIL " << what << ": expected (" << static_cast<int>(expected.r) << ","
+              << static_cast<int>(expected.g) << "," << static_cast<int>(expected.b) << "), got ("
+              << static_cast<int>(actual.r) << "," << static_cast<int>(actual.g) << ","
+              << static_cast<int>(actual.b) << ")\n";
     ++failures;
   }
 }
