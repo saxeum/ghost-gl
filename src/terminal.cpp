@@ -2,6 +2,9 @@
 
 #include <ghostty/vt.h>
 
+#include <array>
+#include <cstddef>
+
 #include <stdexcept>
 #include <utility>
 
@@ -129,228 +132,128 @@ std::string cell_text(GhosttyRenderStateRowCells cells) {
   return text;
 }
 
+// Maps each Key to its libghostty-vt counterpart. Indexed by Key value, so
+// keep the entries in the same order as the Key enum.
+constexpr std::array<GhosttyKey, 109> kGhosttyKeys{
+    GHOSTTY_KEY_UNIDENTIFIED,
+    GHOSTTY_KEY_A,
+    GHOSTTY_KEY_B,
+    GHOSTTY_KEY_C,
+    GHOSTTY_KEY_D,
+    GHOSTTY_KEY_E,
+    GHOSTTY_KEY_F,
+    GHOSTTY_KEY_G,
+    GHOSTTY_KEY_H,
+    GHOSTTY_KEY_I,
+    GHOSTTY_KEY_J,
+    GHOSTTY_KEY_K,
+    GHOSTTY_KEY_L,
+    GHOSTTY_KEY_M,
+    GHOSTTY_KEY_N,
+    GHOSTTY_KEY_O,
+    GHOSTTY_KEY_P,
+    GHOSTTY_KEY_Q,
+    GHOSTTY_KEY_R,
+    GHOSTTY_KEY_S,
+    GHOSTTY_KEY_T,
+    GHOSTTY_KEY_U,
+    GHOSTTY_KEY_V,
+    GHOSTTY_KEY_W,
+    GHOSTTY_KEY_X,
+    GHOSTTY_KEY_Y,
+    GHOSTTY_KEY_Z,
+    GHOSTTY_KEY_DIGIT_0,
+    GHOSTTY_KEY_DIGIT_1,
+    GHOSTTY_KEY_DIGIT_2,
+    GHOSTTY_KEY_DIGIT_3,
+    GHOSTTY_KEY_DIGIT_4,
+    GHOSTTY_KEY_DIGIT_5,
+    GHOSTTY_KEY_DIGIT_6,
+    GHOSTTY_KEY_DIGIT_7,
+    GHOSTTY_KEY_DIGIT_8,
+    GHOSTTY_KEY_DIGIT_9,
+    GHOSTTY_KEY_BACKQUOTE,
+    GHOSTTY_KEY_BACKSLASH,
+    GHOSTTY_KEY_BRACKET_LEFT,
+    GHOSTTY_KEY_BRACKET_RIGHT,
+    GHOSTTY_KEY_COMMA,
+    GHOSTTY_KEY_EQUAL,
+    GHOSTTY_KEY_INTL_BACKSLASH,
+    GHOSTTY_KEY_INTL_RO,
+    GHOSTTY_KEY_INTL_YEN,
+    GHOSTTY_KEY_MINUS,
+    GHOSTTY_KEY_PERIOD,
+    GHOSTTY_KEY_QUOTE,
+    GHOSTTY_KEY_SEMICOLON,
+    GHOSTTY_KEY_SLASH,
+    GHOSTTY_KEY_SPACE,
+    GHOSTTY_KEY_ALT_LEFT,
+    GHOSTTY_KEY_ALT_RIGHT,
+    GHOSTTY_KEY_BACKSPACE,
+    GHOSTTY_KEY_CAPS_LOCK,
+    GHOSTTY_KEY_CONTEXT_MENU,
+    GHOSTTY_KEY_CONTROL_LEFT,
+    GHOSTTY_KEY_CONTROL_RIGHT,
+    GHOSTTY_KEY_ENTER,
+    GHOSTTY_KEY_META_LEFT,
+    GHOSTTY_KEY_META_RIGHT,
+    GHOSTTY_KEY_SHIFT_LEFT,
+    GHOSTTY_KEY_SHIFT_RIGHT,
+    GHOSTTY_KEY_TAB,
+    GHOSTTY_KEY_DELETE,
+    GHOSTTY_KEY_END,
+    GHOSTTY_KEY_HOME,
+    GHOSTTY_KEY_INSERT,
+    GHOSTTY_KEY_PAGE_DOWN,
+    GHOSTTY_KEY_PAGE_UP,
+    GHOSTTY_KEY_ARROW_DOWN,
+    GHOSTTY_KEY_ARROW_LEFT,
+    GHOSTTY_KEY_ARROW_RIGHT,
+    GHOSTTY_KEY_ARROW_UP,
+    GHOSTTY_KEY_ESCAPE,
+    GHOSTTY_KEY_PRINT_SCREEN,
+    GHOSTTY_KEY_SCROLL_LOCK,
+    GHOSTTY_KEY_PAUSE,
+    GHOSTTY_KEY_NUM_LOCK,
+    GHOSTTY_KEY_F1,
+    GHOSTTY_KEY_F2,
+    GHOSTTY_KEY_F3,
+    GHOSTTY_KEY_F4,
+    GHOSTTY_KEY_F5,
+    GHOSTTY_KEY_F6,
+    GHOSTTY_KEY_F7,
+    GHOSTTY_KEY_F8,
+    GHOSTTY_KEY_F9,
+    GHOSTTY_KEY_F10,
+    GHOSTTY_KEY_F11,
+    GHOSTTY_KEY_F12,
+    GHOSTTY_KEY_NUMPAD_0,
+    GHOSTTY_KEY_NUMPAD_1,
+    GHOSTTY_KEY_NUMPAD_2,
+    GHOSTTY_KEY_NUMPAD_3,
+    GHOSTTY_KEY_NUMPAD_4,
+    GHOSTTY_KEY_NUMPAD_5,
+    GHOSTTY_KEY_NUMPAD_6,
+    GHOSTTY_KEY_NUMPAD_7,
+    GHOSTTY_KEY_NUMPAD_8,
+    GHOSTTY_KEY_NUMPAD_9,
+    GHOSTTY_KEY_NUMPAD_ADD,
+    GHOSTTY_KEY_NUMPAD_SUBTRACT,
+    GHOSTTY_KEY_NUMPAD_MULTIPLY,
+    GHOSTTY_KEY_NUMPAD_DIVIDE,
+    GHOSTTY_KEY_NUMPAD_DECIMAL,
+    GHOSTTY_KEY_NUMPAD_ENTER,
+    GHOSTTY_KEY_NUMPAD_EQUAL,
+};
+
+// The table is indexed by Key value, so it must stay the same length as the
+// enum; a new key added to the enum without a matching entry is a build error.
+static_assert(kGhosttyKeys.size() == static_cast<std::size_t>(Key::NumpadEqual) + 1,
+              "kGhosttyKeys must have one entry per Key enum value");
+
 GhosttyKey to_ghostty_key(Key key) {
-  switch (key) {
-    case Key::A:
-      return GHOSTTY_KEY_A;
-    case Key::B:
-      return GHOSTTY_KEY_B;
-    case Key::C:
-      return GHOSTTY_KEY_C;
-    case Key::D:
-      return GHOSTTY_KEY_D;
-    case Key::E:
-      return GHOSTTY_KEY_E;
-    case Key::F:
-      return GHOSTTY_KEY_F;
-    case Key::G:
-      return GHOSTTY_KEY_G;
-    case Key::H:
-      return GHOSTTY_KEY_H;
-    case Key::I:
-      return GHOSTTY_KEY_I;
-    case Key::J:
-      return GHOSTTY_KEY_J;
-    case Key::K:
-      return GHOSTTY_KEY_K;
-    case Key::L:
-      return GHOSTTY_KEY_L;
-    case Key::M:
-      return GHOSTTY_KEY_M;
-    case Key::N:
-      return GHOSTTY_KEY_N;
-    case Key::O:
-      return GHOSTTY_KEY_O;
-    case Key::P:
-      return GHOSTTY_KEY_P;
-    case Key::Q:
-      return GHOSTTY_KEY_Q;
-    case Key::R:
-      return GHOSTTY_KEY_R;
-    case Key::S:
-      return GHOSTTY_KEY_S;
-    case Key::T:
-      return GHOSTTY_KEY_T;
-    case Key::U:
-      return GHOSTTY_KEY_U;
-    case Key::V:
-      return GHOSTTY_KEY_V;
-    case Key::W:
-      return GHOSTTY_KEY_W;
-    case Key::X:
-      return GHOSTTY_KEY_X;
-    case Key::Y:
-      return GHOSTTY_KEY_Y;
-    case Key::Z:
-      return GHOSTTY_KEY_Z;
-    case Key::Digit0:
-      return GHOSTTY_KEY_DIGIT_0;
-    case Key::Digit1:
-      return GHOSTTY_KEY_DIGIT_1;
-    case Key::Digit2:
-      return GHOSTTY_KEY_DIGIT_2;
-    case Key::Digit3:
-      return GHOSTTY_KEY_DIGIT_3;
-    case Key::Digit4:
-      return GHOSTTY_KEY_DIGIT_4;
-    case Key::Digit5:
-      return GHOSTTY_KEY_DIGIT_5;
-    case Key::Digit6:
-      return GHOSTTY_KEY_DIGIT_6;
-    case Key::Digit7:
-      return GHOSTTY_KEY_DIGIT_7;
-    case Key::Digit8:
-      return GHOSTTY_KEY_DIGIT_8;
-    case Key::Digit9:
-      return GHOSTTY_KEY_DIGIT_9;
-    case Key::Backquote:
-      return GHOSTTY_KEY_BACKQUOTE;
-    case Key::Backslash:
-      return GHOSTTY_KEY_BACKSLASH;
-    case Key::BracketLeft:
-      return GHOSTTY_KEY_BRACKET_LEFT;
-    case Key::BracketRight:
-      return GHOSTTY_KEY_BRACKET_RIGHT;
-    case Key::Comma:
-      return GHOSTTY_KEY_COMMA;
-    case Key::Equal:
-      return GHOSTTY_KEY_EQUAL;
-    case Key::IntlBackslash:
-      return GHOSTTY_KEY_INTL_BACKSLASH;
-    case Key::IntlRo:
-      return GHOSTTY_KEY_INTL_RO;
-    case Key::IntlYen:
-      return GHOSTTY_KEY_INTL_YEN;
-    case Key::Minus:
-      return GHOSTTY_KEY_MINUS;
-    case Key::Period:
-      return GHOSTTY_KEY_PERIOD;
-    case Key::Quote:
-      return GHOSTTY_KEY_QUOTE;
-    case Key::Semicolon:
-      return GHOSTTY_KEY_SEMICOLON;
-    case Key::Slash:
-      return GHOSTTY_KEY_SLASH;
-    case Key::Space:
-      return GHOSTTY_KEY_SPACE;
-    case Key::AltLeft:
-      return GHOSTTY_KEY_ALT_LEFT;
-    case Key::AltRight:
-      return GHOSTTY_KEY_ALT_RIGHT;
-    case Key::Backspace:
-      return GHOSTTY_KEY_BACKSPACE;
-    case Key::CapsLock:
-      return GHOSTTY_KEY_CAPS_LOCK;
-    case Key::ContextMenu:
-      return GHOSTTY_KEY_CONTEXT_MENU;
-    case Key::ControlLeft:
-      return GHOSTTY_KEY_CONTROL_LEFT;
-    case Key::ControlRight:
-      return GHOSTTY_KEY_CONTROL_RIGHT;
-    case Key::Enter:
-      return GHOSTTY_KEY_ENTER;
-    case Key::MetaLeft:
-      return GHOSTTY_KEY_META_LEFT;
-    case Key::MetaRight:
-      return GHOSTTY_KEY_META_RIGHT;
-    case Key::ShiftLeft:
-      return GHOSTTY_KEY_SHIFT_LEFT;
-    case Key::ShiftRight:
-      return GHOSTTY_KEY_SHIFT_RIGHT;
-    case Key::Tab:
-      return GHOSTTY_KEY_TAB;
-    case Key::Delete:
-      return GHOSTTY_KEY_DELETE;
-    case Key::End:
-      return GHOSTTY_KEY_END;
-    case Key::Home:
-      return GHOSTTY_KEY_HOME;
-    case Key::Insert:
-      return GHOSTTY_KEY_INSERT;
-    case Key::PageDown:
-      return GHOSTTY_KEY_PAGE_DOWN;
-    case Key::PageUp:
-      return GHOSTTY_KEY_PAGE_UP;
-    case Key::ArrowDown:
-      return GHOSTTY_KEY_ARROW_DOWN;
-    case Key::ArrowLeft:
-      return GHOSTTY_KEY_ARROW_LEFT;
-    case Key::ArrowRight:
-      return GHOSTTY_KEY_ARROW_RIGHT;
-    case Key::ArrowUp:
-      return GHOSTTY_KEY_ARROW_UP;
-    case Key::Escape:
-      return GHOSTTY_KEY_ESCAPE;
-    case Key::PrintScreen:
-      return GHOSTTY_KEY_PRINT_SCREEN;
-    case Key::ScrollLock:
-      return GHOSTTY_KEY_SCROLL_LOCK;
-    case Key::Pause:
-      return GHOSTTY_KEY_PAUSE;
-    case Key::NumLock:
-      return GHOSTTY_KEY_NUM_LOCK;
-    case Key::F1:
-      return GHOSTTY_KEY_F1;
-    case Key::F2:
-      return GHOSTTY_KEY_F2;
-    case Key::F3:
-      return GHOSTTY_KEY_F3;
-    case Key::F4:
-      return GHOSTTY_KEY_F4;
-    case Key::F5:
-      return GHOSTTY_KEY_F5;
-    case Key::F6:
-      return GHOSTTY_KEY_F6;
-    case Key::F7:
-      return GHOSTTY_KEY_F7;
-    case Key::F8:
-      return GHOSTTY_KEY_F8;
-    case Key::F9:
-      return GHOSTTY_KEY_F9;
-    case Key::F10:
-      return GHOSTTY_KEY_F10;
-    case Key::F11:
-      return GHOSTTY_KEY_F11;
-    case Key::F12:
-      return GHOSTTY_KEY_F12;
-    case Key::Numpad0:
-      return GHOSTTY_KEY_NUMPAD_0;
-    case Key::Numpad1:
-      return GHOSTTY_KEY_NUMPAD_1;
-    case Key::Numpad2:
-      return GHOSTTY_KEY_NUMPAD_2;
-    case Key::Numpad3:
-      return GHOSTTY_KEY_NUMPAD_3;
-    case Key::Numpad4:
-      return GHOSTTY_KEY_NUMPAD_4;
-    case Key::Numpad5:
-      return GHOSTTY_KEY_NUMPAD_5;
-    case Key::Numpad6:
-      return GHOSTTY_KEY_NUMPAD_6;
-    case Key::Numpad7:
-      return GHOSTTY_KEY_NUMPAD_7;
-    case Key::Numpad8:
-      return GHOSTTY_KEY_NUMPAD_8;
-    case Key::Numpad9:
-      return GHOSTTY_KEY_NUMPAD_9;
-    case Key::NumpadAdd:
-      return GHOSTTY_KEY_NUMPAD_ADD;
-    case Key::NumpadSubtract:
-      return GHOSTTY_KEY_NUMPAD_SUBTRACT;
-    case Key::NumpadMultiply:
-      return GHOSTTY_KEY_NUMPAD_MULTIPLY;
-    case Key::NumpadDivide:
-      return GHOSTTY_KEY_NUMPAD_DIVIDE;
-    case Key::NumpadDecimal:
-      return GHOSTTY_KEY_NUMPAD_DECIMAL;
-    case Key::NumpadEnter:
-      return GHOSTTY_KEY_NUMPAD_ENTER;
-    case Key::NumpadEqual:
-      return GHOSTTY_KEY_NUMPAD_EQUAL;
-    case Key::Unidentified:
-    default:
-      return GHOSTTY_KEY_UNIDENTIFIED;
-  }
+  const auto index = static_cast<std::size_t>(key);
+  return index < kGhosttyKeys.size() ? kGhosttyKeys[index] : GHOSTTY_KEY_UNIDENTIFIED;
 }
 
 GhosttyMods to_ghostty_mods(const KeyMods& mods) {
@@ -886,22 +789,6 @@ RenderSnapshot RenderState::snapshot() const {
   check(ghostty_render_state_get(impl_->state, GHOSTTY_RENDER_STATE_DATA_ROWS, &snapshot.rows),
         "render_state_get(rows)");
 
-  GhosttyRenderStateDirty dirty = GHOSTTY_RENDER_STATE_DIRTY_FALSE;
-  check(ghostty_render_state_get(impl_->state, GHOSTTY_RENDER_STATE_DATA_DIRTY, &dirty),
-        "render_state_get(dirty)");
-  switch (dirty) {
-    case GHOSTTY_RENDER_STATE_DIRTY_PARTIAL:
-      snapshot.dirty = RenderDirty::Partial;
-      break;
-    case GHOSTTY_RENDER_STATE_DIRTY_FULL:
-      snapshot.dirty = RenderDirty::Full;
-      break;
-    case GHOSTTY_RENDER_STATE_DIRTY_FALSE:
-    default:
-      snapshot.dirty = RenderDirty::Clean;
-      break;
-  }
-
   GhosttyRenderStateColors colors = GHOSTTY_INIT_SIZED(GhosttyRenderStateColors);
   check(ghostty_render_state_get(impl_->state, GHOSTTY_RENDER_STATE_DATA_COLORS, &colors),
         "render_state_get(colors)");
@@ -932,14 +819,9 @@ RenderSnapshot RenderState::snapshot() const {
 
   while (ghostty_render_state_row_iterator_next(impl_->rows)) {
     Row row;
-    bool row_dirty = false;
     check(ghostty_render_state_row_get(impl_->rows, GHOSTTY_RENDER_STATE_ROW_DATA_VIEWPORT_Y,
                                        &row.viewport_y),
           "render_state_row_get(viewport_y)");
-    check(
-        ghostty_render_state_row_get(impl_->rows, GHOSTTY_RENDER_STATE_ROW_DATA_DIRTY, &row_dirty),
-        "render_state_row_get(dirty)");
-    row.dirty = row_dirty;
     check(ghostty_render_state_row_get(impl_->rows, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS,
                                        static_cast<void*>(&impl_->cells)),
           "render_state_row_get(cells)");

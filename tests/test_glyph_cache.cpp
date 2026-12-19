@@ -1,15 +1,10 @@
-#include "app.hpp"
 #include "zordak/text.hpp"
 
-#include <SDL.h>
-
-#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <vector>
 
 namespace {
@@ -26,7 +21,11 @@ void expect(bool condition, const char* what) {
 void test_glyph_cache_lookup_and_metrics() {
   zordak::GlyphCache cache;
   std::string error;
-  expect(cache.init(ZORDAK_TEST_FONT, 30, 256, error), "init glyph cache");
+  expect(cache.init(
+             zordak::FontFacePaths{
+                 .regular = ZORDAK_TEST_FONT, .bold = "", .italic = "", .bold_italic = ""},
+             30, 256, error),
+         "init glyph cache");
   if (!error.empty()) {
     std::fprintf(stderr, "glyph cache error: %s\n", error.c_str());
   }
@@ -172,7 +171,11 @@ void test_font_faces_and_fallback() {
 void test_glyph_cache_eviction_and_bounds() {
   zordak::GlyphCache cache;
   std::string error;
-  expect(cache.init(ZORDAK_TEST_FONT, 30, 128, error), "init small atlas cache");
+  expect(cache.init(
+             zordak::FontFacePaths{
+                 .regular = ZORDAK_TEST_FONT, .bold = "", .italic = "", .bold_italic = ""},
+             30, 128, error),
+         "init small atlas cache");
   expect(cache.atlas_pixels().size() == static_cast<std::size_t>(128) * 128U,
          "small atlas buffer bounded");
 
@@ -185,10 +188,13 @@ void test_glyph_cache_eviction_and_bounds() {
     const zordak::Glyph& glyph = cache.glyph(std::string_view(key, 2));
     expect(glyph.width > 0 && glyph.height > 0, "eviction stress glyph has ink");
   }
-  expect(cache.eviction_count() > 0, "atlas full triggers eviction");
+  // 400 distinct composite glyphs cannot fit a 128x128 atlas, so the cache must
+  // have evicted the older ones rather than growing without bound.
+  expect(cache.rasterize_count() == 400, "every distinct glyph was rasterised once");
+  expect(cache.eviction_count() >= 300, "filling the atlas evicts the older glyphs");
+  expect(cache.glyph_count() < 100, "the glyph cache stays bounded after eviction");
   expect(cache.atlas_pixels().size() == static_cast<std::size_t>(128) * 128U,
-         "atlas stays bounded after eviction");
-  expect(cache.glyph_count() < 400, "glyph cache bounded after eviction");
+         "the atlas buffer stays its configured size");
 
   // A previously evicted key can be rasterised again and reused.
   cache.begin_frame();
@@ -196,96 +202,45 @@ void test_glyph_cache_eviction_and_bounds() {
   expect(again.width > 0 && again.height > 0, "evicted glyph can be recreated");
 }
 
-struct Rgb {
-  int r = 0;
-  int g = 0;
-  int b = 0;
-  friend bool operator==(const Rgb&, const Rgb&) = default;
-};
+void test_entry_cap_eviction() {
+  // Two-character keys drawn from a 70-character narrow alphabet: 4900 distinct
+  // glyphs, each only two cells wide, all comfortably inside a 3072x3072 atlas.
+  // The atlas therefore never fills, isolating the entry-count eviction path.
+  std::string alphabet;
+  for (char c = 'a'; c <= 'z'; ++c) alphabet.push_back(c);
+  for (char c = '0'; c <= '9'; ++c) alphabet.push_back(c);
+  alphabet += "li.:;!'|,`\"-_=+[]{}()<>/\\";
+  while (alphabet.size() < 70) alphabet.push_back(static_cast<char>('A' + alphabet.size() - 46));
 
-Rgb pixel_at(const std::vector<std::uint8_t>& rgb, int width, int x, int y) {
-  const auto index = (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) +
-                      static_cast<std::size_t>(x)) *
-                     3;
-  return Rgb{rgb[index], rgb[index + 1], rgb[index + 2]};
-}
-
-int cell_ink(const std::vector<std::uint8_t>& rgb, int width, int height, int col, int row,
-             int cell_w, int cell_h, Rgb background) {
-  const int x0 = col * cell_w;
-  const int y0 = row * cell_h;
-  int count = 0;
-  for (int y = y0; y < y0 + cell_h && y < height; ++y) {
-    for (int x = x0; x < x0 + cell_w && x < width; ++x) {
-      if (!(pixel_at(rgb, width, x, y) == background)) {
-        ++count;
-      }
-    }
-  }
-  return count;
-}
-
-bool pump_frame(zordak::App& app, std::string& error) {
-  SDL_Event event;
-  while (SDL_PollEvent(&event) != 0) {
-    if (!app.handle_event(event)) {
-      error = "unexpected quit event";
-      return false;
-    }
-  }
-  if (!app.update(error)) {
-    return false;
-  }
-  app.draw();
-  app.present();
-  return true;
-}
-
-void test_offscreen_unicode_rendering() {
-  zordak::App app;
-  zordak::AppOptions options;
-  options.window_width = 800;
-  options.window_height = 600;
-  options.log_events = false;
-  options.load_config = false;
-  options.spawn_pty = false;
+  zordak::GlyphCache cache;
   std::string error;
-  expect(app.init(options, error), "init unicode app");
-  app.feed(
-      "\x1b[2J\x1b[H"
-      "caf\xC3\xA9"
-      "\x1b[1;10H\xE4\xB8\xAD"
-      "\x1b[2;1He\xCC\x81");
-  expect(pump_frame(app, error), "render unicode frame");
-  expect(app.terminal_text().find("caf\xC3\xA9") != std::string::npos,
-         "terminal text contains Latin-1 bytes");
-  expect(app.terminal_text().find("\xE4\xB8\xAD") != std::string::npos,
-         "terminal text contains CJK bytes");
-  expect(app.terminal_text().find("e\xCC\x81") != std::string::npos,
-         "terminal text contains combining grapheme");
+  expect(cache.init(
+             zordak::FontFacePaths{
+                 .regular = ZORDAK_TEST_FONT, .bold = "", .italic = "", .bold_italic = ""},
+             30, 3072, error),
+         "init a large-atlas cache");
 
-  std::vector<std::uint8_t> rgb;
-  int width = 0;
-  int height = 0;
-  expect(app.read_pixels(rgb, width, height, error), "read unicode pixels");
-  const int cell_w = app.cell_width();
-  const int cell_h = app.cell_height();
-  const Rgb background = pixel_at(rgb, width, 10 * cell_w + 2, 5 * cell_h + 2);
-  expect(cell_ink(rgb, width, height, 3, 0, cell_w, cell_h, background) > 0,
-         "Latin-1 glyph renders in its cell");
-  expect(cell_ink(rgb, width, height, 9, 0, cell_w, cell_h, background) > 0,
-         "wide/CJK fallback glyph renders in its cell");
-  expect(cell_ink(rgb, width, height, 0, 1, cell_w, cell_h, background) > 0,
-         "combining grapheme renders in its cell");
+  std::size_t distinct = 0;
+  for (const char first : alphabet) {
+    for (const char second : alphabet) {
+      const char key[3] = {first, second, '\0'};
+      cache.begin_frame();
+      (void)cache.glyph(std::string_view(key, 2));
+      ++distinct;
+    }
+  }
+  expect(distinct > 4096, "the probe exceeds the entry cap");
+  expect(cache.eviction_count() > 0, "the entry cap evicts older glyphs once it is reached");
+  expect(cache.glyph_count() >= 4000, "the cache fills up to the entry cap");
+  expect(cache.glyph_count() <= 4096, "the glyph cache stays bounded by the entry cap");
 
-  // Repeated renders remain identical (no atlas corruption/re-rasterisation).
-  std::vector<std::uint8_t> second;
-  int second_w = 0;
-  int second_h = 0;
-  expect(pump_frame(app, error), "render second unicode frame");
-  expect(app.read_pixels(second, second_w, second_h, error), "read second unicode pixels");
-  expect(second == rgb, "repeated unicode frame renders identically");
-  app.shutdown();
+  // A glyph dropped by the entry cap is rasterised again on the next lookup.
+  const std::size_t before = cache.rasterize_count();
+  const std::string first_key = alphabet.substr(0, 2);
+  cache.begin_frame();
+  (void)cache.glyph(first_key);
+  expect(cache.rasterize_count() == before + 1,
+         "a glyph evicted by the entry cap is rasterised again on demand");
 }
 
 }  // namespace
@@ -294,12 +249,12 @@ int main() {
   test_glyph_cache_lookup_and_metrics();
   test_font_faces_and_fallback();
   test_glyph_cache_eviction_and_bounds();
-  test_offscreen_unicode_rendering();
+  test_entry_cap_eviction();
 
   if (failures != 0) {
-    std::fprintf(stderr, "%d failure(s)\n", failures);
-    return 1;
+    std::fprintf(stderr, "glyph-cache: %d failure(s)\n", failures);
+    return EXIT_FAILURE;
   }
-  std::printf("all glyph cache tests passed\n");
-  return 0;
+  std::printf("glyph-cache: all checks passed\n");
+  return EXIT_SUCCESS;
 }

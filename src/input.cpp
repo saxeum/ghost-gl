@@ -7,79 +7,20 @@ namespace zordak {
 namespace {
 
 Key map_scancode(SDL_Scancode scancode) {
+  // SDL numbers the letters A..Z and the digits 1..0 contiguously; the Key enum
+  // mirrors that ordering, so both ranges map arithmetically.
+  if (scancode >= SDL_SCANCODE_A && scancode <= SDL_SCANCODE_Z) {
+    const auto offset = static_cast<std::uint8_t>(scancode - SDL_SCANCODE_A);
+    return static_cast<Key>(static_cast<std::uint8_t>(Key::A) + offset);
+  }
+  if (scancode >= SDL_SCANCODE_1 && scancode <= SDL_SCANCODE_9) {
+    const auto offset = static_cast<std::uint8_t>(scancode - SDL_SCANCODE_1);
+    return static_cast<Key>(static_cast<std::uint8_t>(Key::Digit1) + offset);
+  }
+  if (scancode == SDL_SCANCODE_0) {
+    return Key::Digit0;
+  }
   switch (scancode) {
-    case SDL_SCANCODE_A:
-      return Key::A;
-    case SDL_SCANCODE_B:
-      return Key::B;
-    case SDL_SCANCODE_C:
-      return Key::C;
-    case SDL_SCANCODE_D:
-      return Key::D;
-    case SDL_SCANCODE_E:
-      return Key::E;
-    case SDL_SCANCODE_F:
-      return Key::F;
-    case SDL_SCANCODE_G:
-      return Key::G;
-    case SDL_SCANCODE_H:
-      return Key::H;
-    case SDL_SCANCODE_I:
-      return Key::I;
-    case SDL_SCANCODE_J:
-      return Key::J;
-    case SDL_SCANCODE_K:
-      return Key::K;
-    case SDL_SCANCODE_L:
-      return Key::L;
-    case SDL_SCANCODE_M:
-      return Key::M;
-    case SDL_SCANCODE_N:
-      return Key::N;
-    case SDL_SCANCODE_O:
-      return Key::O;
-    case SDL_SCANCODE_P:
-      return Key::P;
-    case SDL_SCANCODE_Q:
-      return Key::Q;
-    case SDL_SCANCODE_R:
-      return Key::R;
-    case SDL_SCANCODE_S:
-      return Key::S;
-    case SDL_SCANCODE_T:
-      return Key::T;
-    case SDL_SCANCODE_U:
-      return Key::U;
-    case SDL_SCANCODE_V:
-      return Key::V;
-    case SDL_SCANCODE_W:
-      return Key::W;
-    case SDL_SCANCODE_X:
-      return Key::X;
-    case SDL_SCANCODE_Y:
-      return Key::Y;
-    case SDL_SCANCODE_Z:
-      return Key::Z;
-    case SDL_SCANCODE_0:
-      return Key::Digit0;
-    case SDL_SCANCODE_1:
-      return Key::Digit1;
-    case SDL_SCANCODE_2:
-      return Key::Digit2;
-    case SDL_SCANCODE_3:
-      return Key::Digit3;
-    case SDL_SCANCODE_4:
-      return Key::Digit4;
-    case SDL_SCANCODE_5:
-      return Key::Digit5;
-    case SDL_SCANCODE_6:
-      return Key::Digit6;
-    case SDL_SCANCODE_7:
-      return Key::Digit7;
-    case SDL_SCANCODE_8:
-      return Key::Digit8;
-    case SDL_SCANCODE_9:
-      return Key::Digit9;
     case SDL_SCANCODE_GRAVE:
       return Key::Backquote;
     case SDL_SCANCODE_BACKSLASH:
@@ -160,50 +101,22 @@ Key map_scancode(SDL_Scancode scancode) {
       return Key::Pause;
     case SDL_SCANCODE_NUMLOCKCLEAR:
       return Key::NumLock;
-    case SDL_SCANCODE_F1:
-      return Key::F1;
-    case SDL_SCANCODE_F2:
-      return Key::F2;
-    case SDL_SCANCODE_F3:
-      return Key::F3;
-    case SDL_SCANCODE_F4:
-      return Key::F4;
-    case SDL_SCANCODE_F5:
-      return Key::F5;
-    case SDL_SCANCODE_F6:
-      return Key::F6;
-    case SDL_SCANCODE_F7:
-      return Key::F7;
-    case SDL_SCANCODE_F8:
-      return Key::F8;
-    case SDL_SCANCODE_F9:
-      return Key::F9;
-    case SDL_SCANCODE_F10:
-      return Key::F10;
-    case SDL_SCANCODE_F11:
-      return Key::F11;
-    case SDL_SCANCODE_F12:
-      return Key::F12;
-    case SDL_SCANCODE_KP_0:
-      return Key::Numpad0;
-    case SDL_SCANCODE_KP_1:
-      return Key::Numpad1;
-    case SDL_SCANCODE_KP_2:
-      return Key::Numpad2;
-    case SDL_SCANCODE_KP_3:
-      return Key::Numpad3;
-    case SDL_SCANCODE_KP_4:
-      return Key::Numpad4;
-    case SDL_SCANCODE_KP_5:
-      return Key::Numpad5;
-    case SDL_SCANCODE_KP_6:
-      return Key::Numpad6;
-    case SDL_SCANCODE_KP_7:
-      return Key::Numpad7;
-    case SDL_SCANCODE_KP_8:
-      return Key::Numpad8;
-    case SDL_SCANCODE_KP_9:
-      return Key::Numpad9;
+    default:
+      break;
+  }
+  // F1..F12 and the numeric keypad are contiguous in SDL and in the Key enum.
+  if (scancode >= SDL_SCANCODE_F1 && scancode <= SDL_SCANCODE_F12) {
+    const auto offset = static_cast<std::uint8_t>(scancode - SDL_SCANCODE_F1);
+    return static_cast<Key>(static_cast<std::uint8_t>(Key::F1) + offset);
+  }
+  if (scancode >= SDL_SCANCODE_KP_1 && scancode <= SDL_SCANCODE_KP_9) {
+    const auto offset = static_cast<std::uint8_t>(scancode - SDL_SCANCODE_KP_1);
+    return static_cast<Key>(static_cast<std::uint8_t>(Key::Numpad1) + offset);
+  }
+  if (scancode == SDL_SCANCODE_KP_0) {
+    return Key::Numpad0;
+  }
+  switch (scancode) {
     case SDL_SCANCODE_KP_PLUS:
       return Key::NumpadAdd;
     case SDL_SCANCODE_KP_MINUS:
@@ -239,79 +152,15 @@ KeyMods map_mods(Uint16 mod, SDL_Scancode scancode) {
 }
 
 std::uint32_t unshifted_codepoint(Key key) {
+  const auto value = static_cast<std::uint8_t>(key);
+  if (key >= Key::A && key <= Key::Z) {
+    return static_cast<std::uint32_t>('a' + (value - static_cast<std::uint8_t>(Key::A)));
+  }
+  if (key >= Key::Digit0 && key <= Key::Digit9) {
+    // The enum runs Digit0..Digit9; the codepoints run '0'..'9'.
+    return static_cast<std::uint32_t>('0' + (value - static_cast<std::uint8_t>(Key::Digit0)));
+  }
   switch (key) {
-    case Key::A:
-      return 'a';
-    case Key::B:
-      return 'b';
-    case Key::C:
-      return 'c';
-    case Key::D:
-      return 'd';
-    case Key::E:
-      return 'e';
-    case Key::F:
-      return 'f';
-    case Key::G:
-      return 'g';
-    case Key::H:
-      return 'h';
-    case Key::I:
-      return 'i';
-    case Key::J:
-      return 'j';
-    case Key::K:
-      return 'k';
-    case Key::L:
-      return 'l';
-    case Key::M:
-      return 'm';
-    case Key::N:
-      return 'n';
-    case Key::O:
-      return 'o';
-    case Key::P:
-      return 'p';
-    case Key::Q:
-      return 'q';
-    case Key::R:
-      return 'r';
-    case Key::S:
-      return 's';
-    case Key::T:
-      return 't';
-    case Key::U:
-      return 'u';
-    case Key::V:
-      return 'v';
-    case Key::W:
-      return 'w';
-    case Key::X:
-      return 'x';
-    case Key::Y:
-      return 'y';
-    case Key::Z:
-      return 'z';
-    case Key::Digit0:
-      return '0';
-    case Key::Digit1:
-      return '1';
-    case Key::Digit2:
-      return '2';
-    case Key::Digit3:
-      return '3';
-    case Key::Digit4:
-      return '4';
-    case Key::Digit5:
-      return '5';
-    case Key::Digit6:
-      return '6';
-    case Key::Digit7:
-      return '7';
-    case Key::Digit8:
-      return '8';
-    case Key::Digit9:
-      return '9';
     case Key::Backquote:
       return '`';
     case Key::Backslash:
@@ -413,32 +262,11 @@ bool is_quit_shortcut(const SDL_KeyboardEvent& event) {
   return ctrl && shift && (event.keysym.sym == SDLK_q || event.keysym.scancode == SDL_SCANCODE_Q);
 }
 
-bool is_printable_key(Key key) {
-  const auto value = static_cast<std::uint8_t>(key);
-  const auto lo = static_cast<std::uint8_t>(Key::A);
-  const auto hi = static_cast<std::uint8_t>(Key::Z);
-  if (value >= lo && value <= hi) return true;
-  const auto digit0 = static_cast<std::uint8_t>(Key::Digit0);
-  const auto digit9 = static_cast<std::uint8_t>(Key::Digit9);
-  if (value >= digit0 && value <= digit9) return true;
-  switch (key) {
-    case Key::Backquote:
-    case Key::Backslash:
-    case Key::BracketLeft:
-    case Key::BracketRight:
-    case Key::Comma:
-    case Key::Equal:
-    case Key::Minus:
-    case Key::Period:
-    case Key::Quote:
-    case Key::Semicolon:
-    case Key::Slash:
-    case Key::Space:
-      return true;
-    default:
-      return false;
-  }
-}
+// A printable key is one SDL delivers as text through SDL_TEXTINPUT: the
+// letters, digits, punctuation and space. Everything else (arrows, function
+// keys, Enter, ...) must be forwarded by the encoder on keydown alone.
+bool is_printable_key(Key key) { return unshifted_codepoint(key) != 0; }
+
 bool has_text_modifier(const KeyMods& mods) { return mods.ctrl || mods.alt || mods.super; }
 
 KeyEvent map_sdl_key_event(const SDL_KeyboardEvent& event, bool release) {

@@ -1,3 +1,6 @@
+// POSIX PTY lifecycle: spawn, nonblocking drain, safe writes, winsize updates,
+// child status reporting and cleanup on destruction.
+
 #include "pty.hpp"
 
 #include <fcntl.h>
@@ -238,6 +241,50 @@ void test_destructor_cleanup() {
          "long-running child reaped on destruction");
 }
 
+void test_terminal_environment() {
+  // Unset both in the parent so the child can only see them if spawn() sets them.
+  const char* old_term = std::getenv("TERM");
+  const char* old_colorterm = std::getenv("COLORTERM");
+  const std::string saved_term = old_term != nullptr ? old_term : "";
+  const std::string saved_colorterm = old_colorterm != nullptr ? old_colorterm : "";
+  unsetenv("TERM");
+  unsetenv("COLORTERM");
+
+  zordak::Pty pty;
+  std::string error;
+  const auto options = shell_command(R"(printf 'TERM=%s COLORTERM=%s' "$TERM" "$COLORTERM")");
+  expect(pty.spawn(options, error), "spawn env probe");
+  std::string out;
+  expect(wait_for_data(pty, out, "TERM=xterm-256color", 2000, error),
+         "child sees TERM=xterm-256color");
+  expect(wait_for_data(pty, out, "COLORTERM=truecolor", 2000, error),
+         "child sees COLORTERM=truecolor");
+  expect(wait_for_eof(pty, out, 2000, error), "env probe EOF");
+
+  if (old_term != nullptr) setenv("TERM", saved_term.c_str(), 1);
+  if (old_colorterm != nullptr) setenv("COLORTERM", saved_colorterm.c_str(), 1);
+}
+
+void test_spawn_twice_is_rejected() {
+  zordak::Pty pty;
+  std::string error;
+  expect(pty.spawn(shell_command("sleep 1"), error), "first spawn succeeds");
+  std::string second_error;
+  expect(!pty.spawn(shell_command("true"), second_error), "a second spawn on a live PTY fails");
+  expect(!second_error.empty(), "the second spawn reports why");
+  zordak::Pty::ChildResult result;
+  expect(wait_for_child(pty, zordak::Pty::ChildStatus::Exited, result, 3000, error),
+         "the original child is unaffected");
+}
+
+void test_write_before_spawn_fails() {
+  zordak::Pty pty;
+  std::string error;
+  expect(!pty.write("x", error), "writing to a closed PTY fails");
+  expect(!error.empty(), "the write failure explains itself");
+  expect(!pty.open() && pty.fd() == -1, "a fresh PTY reports itself closed");
+}
+
 void test_default_shell() {
   const char* old_shell = std::getenv("SHELL");
   const std::string saved = old_shell != nullptr ? old_shell : "";
@@ -271,6 +318,9 @@ int main() {
   test_nonblocking_wouldblock();
   test_signal_status();
   test_destructor_cleanup();
+  test_terminal_environment();
+  test_spawn_twice_is_rejected();
+  test_write_before_spawn_fails();
   test_default_shell();
 
   if (failures != 0) {

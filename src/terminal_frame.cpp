@@ -33,7 +33,6 @@ TerminalFrame TerminalFrame::from_snapshot(const RenderSnapshot& snapshot) {
   TerminalFrame frame;
   frame.cols = snapshot.cols;
   frame.rows = snapshot.rows;
-  frame.dirty = snapshot.dirty;
   frame.colors = snapshot.colors;
   frame.cursor = snapshot.cursor;
   frame.grid.reserve(snapshot.grid.size());
@@ -41,7 +40,6 @@ TerminalFrame TerminalFrame::from_snapshot(const RenderSnapshot& snapshot) {
   for (const Row& row : snapshot.grid) {
     FrameRow out_row;
     out_row.viewport_y = row.viewport_y;
-    out_row.dirty = row.dirty;
     out_row.cells.reserve(row.cells.size());
 
     for (const Cell& cell : row.cells) {

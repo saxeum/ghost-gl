@@ -73,132 +73,41 @@ enable_warnings(zordak)
 
 include(CTest)
 if(BUILD_TESTING)
-  add_executable(zordak_tests tests/test_text.cpp)
-  target_link_libraries(zordak_tests PRIVATE zordak_lib)
-  target_compile_definitions(zordak_tests PRIVATE
-    ZORDAK_TEST_FONT="${CMAKE_CURRENT_SOURCE_DIR}/assets/MonofurNerdFontMono-Regular.ttf")
-  enable_warnings(zordak_tests)
-  add_test(NAME zordak_tests COMMAND zordak_tests)
+  # Every test is a standalone executable with its own main(). Tests that need a
+  # GL context run offscreen; the rest are headless.
+  function(zordak_test name source library)
+    add_executable(${name} tests/${source})
+    target_link_libraries(${name} PRIVATE ${library})
+    enable_warnings(${name})
+    add_test(NAME ${name} COMMAND ${name})
+    if(ARGC GREATER 3)
+      set_tests_properties(${name} PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=offscreen" TIMEOUT 60)
+    endif()
+  endfunction()
 
-  add_executable(zordak_zoom_tests tests/test_zoom.cpp)
-  target_link_libraries(zordak_zoom_tests PRIVATE zordak_lib)
-  enable_warnings(zordak_zoom_tests)
-  add_test(NAME zordak_zoom_tests COMMAND zordak_zoom_tests)
-
-  add_executable(zordak_event_tests tests/test_window.cpp)
-  target_link_libraries(zordak_event_tests PRIVATE zordak_app_lib)
-  enable_warnings(zordak_event_tests)
-  add_test(NAME zordak_event_tests COMMAND zordak_event_tests)
-  set_tests_properties(zordak_event_tests PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=offscreen")
-
-  pkg_check_modules(PNG REQUIRED IMPORTED_TARGET libpng)
-  add_executable(atlas_dump tests/test_atlas.cpp)
-  target_link_libraries(atlas_dump PRIVATE zordak_lib PkgConfig::PNG)
-  enable_warnings(atlas_dump)
-  add_test(NAME atlas_dump
-    COMMAND atlas_dump
-      ${CMAKE_CURRENT_SOURCE_DIR}/assets/MonofurNerdFontMono-Regular.ttf
-      120 ${CMAKE_CURRENT_BINARY_DIR}/atlas_120.png)
-  set_tests_properties(atlas_dump PROPERTIES FIXTURES_SETUP atlas_png)
-
-  add_executable(atlas_verify tests/test_atlas_image.cpp)
-  target_link_libraries(atlas_verify PRIVATE zordak_lib PkgConfig::PNG)
-  enable_warnings(atlas_verify)
-  add_test(NAME atlas_verify
-    COMMAND atlas_verify
-      ${CMAKE_CURRENT_SOURCE_DIR}/assets/MonofurNerdFontMono-Regular.ttf
-      120 ${CMAKE_CURRENT_BINARY_DIR}/atlas_120.png)
-  set_tests_properties(atlas_verify PROPERTIES FIXTURES_REQUIRED atlas_png)
-
-  add_executable(specimen_dump tests/test_specimen.cpp)
-  target_link_libraries(specimen_dump PRIVATE zordak_lib PkgConfig::PNG)
-  enable_warnings(specimen_dump)
-  add_test(NAME specimen_dump
-    COMMAND specimen_dump
-      ${CMAKE_CURRENT_SOURCE_DIR}/assets/MonofurNerdFontMono-Regular.ttf
-      40 ${CMAKE_CURRENT_BINARY_DIR}/specimen_40.png)
-
-  add_executable(zordak_vt_smoke tests/test_vt_smoke.cpp)
-  target_link_libraries(zordak_vt_smoke PRIVATE ${GHOSTTY_VT_STATIC_TARGET})
-  enable_warnings(zordak_vt_smoke)
-  add_test(NAME zordak_vt_smoke COMMAND zordak_vt_smoke)
-
-  add_executable(zordak_terminal_tests tests/test_terminal.cpp)
-  target_link_libraries(zordak_terminal_tests PRIVATE zordak_lib)
-  enable_warnings(zordak_terminal_tests)
-  add_test(NAME zordak_terminal_tests COMMAND zordak_terminal_tests)
-
-  add_executable(zordak_terminal_frame_tests tests/test_terminal_frame.cpp)
-  target_link_libraries(zordak_terminal_frame_tests PRIVATE zordak_lib)
-  enable_warnings(zordak_terminal_frame_tests)
-  add_test(NAME zordak_terminal_frame_tests COMMAND zordak_terminal_frame_tests)
-
-  add_executable(zordak_pty_tests tests/test_pty.cpp)
-  target_link_libraries(zordak_pty_tests PRIVATE zordak_lib)
+  # Headless: no SDL or OpenGL.
+  zordak_test(zordak_terminal_tests test_terminal.cpp zordak_lib)
+  zordak_test(zordak_pty_tests test_pty.cpp zordak_lib)
   target_include_directories(zordak_pty_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-  enable_warnings(zordak_pty_tests)
-  add_test(NAME zordak_pty_tests COMMAND zordak_pty_tests)
-  set_tests_properties(zordak_pty_tests PROPERTIES TIMEOUT 30)
 
-  add_executable(zordak_pty_app_tests tests/test_app_pty.cpp)
-  target_link_libraries(zordak_pty_app_tests PRIVATE zordak_app_lib)
-  enable_warnings(zordak_pty_app_tests)
-  add_test(NAME zordak_pty_app_tests COMMAND zordak_pty_app_tests)
-  set_tests_properties(zordak_pty_app_tests PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=offscreen"
-                                                       TIMEOUT 30)
-
-  add_executable(zordak_resize_tests tests/test_resize.cpp)
-  target_link_libraries(zordak_resize_tests PRIVATE zordak_app_lib)
-  enable_warnings(zordak_resize_tests)
-  add_test(NAME zordak_resize_tests COMMAND zordak_resize_tests)
-  set_tests_properties(zordak_resize_tests PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=offscreen"
-                                                    TIMEOUT 30)
-
-  add_executable(zordak_keyboard_tests tests/test_keyboard.cpp)
-  target_link_libraries(zordak_keyboard_tests PRIVATE zordak_app_lib)
-  enable_warnings(zordak_keyboard_tests)
-  add_test(NAME zordak_keyboard_tests COMMAND zordak_keyboard_tests)
-  set_tests_properties(zordak_keyboard_tests PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=offscreen"
-                                                         TIMEOUT 30)
-
-  add_executable(zordak_mouse_tests tests/test_mouse.cpp)
-  target_link_libraries(zordak_mouse_tests PRIVATE zordak_app_lib)
-  enable_warnings(zordak_mouse_tests)
-  add_test(NAME zordak_mouse_tests COMMAND zordak_mouse_tests)
-  set_tests_properties(zordak_mouse_tests PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=offscreen"
-                                                  TIMEOUT 30)
-
-  add_executable(zordak_clipboard_tests tests/test_clipboard.cpp)
-  target_link_libraries(zordak_clipboard_tests PRIVATE zordak_app_lib)
-  enable_warnings(zordak_clipboard_tests)
-  add_test(NAME zordak_clipboard_tests COMMAND zordak_clipboard_tests)
-  set_tests_properties(zordak_clipboard_tests PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=offscreen"
-                                                      TIMEOUT 30)
-
-  add_executable(zordak_glyph_cache_tests tests/test_glyph_cache.cpp)
-  target_link_libraries(zordak_glyph_cache_tests PRIVATE zordak_app_lib)
+  zordak_test(zordak_frame_tests test_frame.cpp zordak_app_lib)
+  zordak_test(zordak_glyph_cache_tests test_glyph_cache.cpp zordak_lib)
   target_compile_definitions(zordak_glyph_cache_tests PRIVATE
     ZORDAK_TEST_FONT="${CMAKE_CURRENT_SOURCE_DIR}/assets/MonofurNerdFontMono-Regular.ttf"
     ZORDAK_TEST_FONT_BOLD="${CMAKE_CURRENT_SOURCE_DIR}/assets/MonofurNerdFontMono-Bold.ttf"
     ZORDAK_TEST_FONT_ITALIC="${CMAKE_CURRENT_SOURCE_DIR}/assets/MonofurNerdFontMono-Italic.ttf")
-  enable_warnings(zordak_glyph_cache_tests)
-  add_test(NAME zordak_glyph_cache_tests COMMAND zordak_glyph_cache_tests)
-  set_tests_properties(zordak_glyph_cache_tests PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=offscreen"
-                                                         TIMEOUT 30)
 
-  add_executable(zordak_zoom_app_tests tests/test_zoom_app.cpp)
-  target_link_libraries(zordak_zoom_app_tests PRIVATE zordak_app_lib)
-  enable_warnings(zordak_zoom_app_tests)
-  add_test(NAME zordak_zoom_app_tests COMMAND zordak_zoom_app_tests)
-  set_tests_properties(zordak_zoom_app_tests PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=offscreen"
-                                                      TIMEOUT 30)
+  # Offscreen SDL/OpenGL.
+  zordak_test(zordak_input_tests test_input.cpp zordak_app_lib offscreen)
+  zordak_test(zordak_render_tests test_render.cpp zordak_app_lib offscreen)
+  zordak_test(zordak_layout_tests test_layout.cpp zordak_app_lib offscreen)
+  zordak_test(zordak_session_tests test_session.cpp zordak_app_lib offscreen)
 
-  add_executable(zordak_config_tests tests/test_config.cpp)
-  target_link_libraries(zordak_config_tests PRIVATE zordak_app_lib)
-  enable_warnings(zordak_config_tests)
-  add_test(NAME zordak_config_tests COMMAND zordak_config_tests)
-  set_tests_properties(zordak_config_tests PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=offscreen"
-                                                      TIMEOUT 30)
+  # End-to-end: runs the real binary against a real PTY child.
+  zordak_test(zordak_cli_tests test_cli.cpp zordak_lib offscreen)
+  target_compile_definitions(zordak_cli_tests PRIVATE
+    ZORDAK_TEST_BINARY="$<TARGET_FILE:zordak>")
+  add_dependencies(zordak_cli_tests zordak)
 endif()
 
 install(TARGETS zordak RUNTIME DESTINATION bin)

@@ -76,7 +76,6 @@ struct Cell {
 struct Row {
   /// Position relative to the top of the viewport (negative for overscan rows).
   std::int32_t viewport_y = 0;
-  bool dirty = false;
   std::vector<Cell> cells;
 };
 
@@ -103,14 +102,11 @@ struct Colors {
   std::array<Color, 256> palette{};
 };
 
-enum class RenderDirty : std::uint8_t { Clean, Partial, Full };
-
 /// Owned copy of one rendered frame. Independent of the terminal and render
 /// state it was captured from.
 struct RenderSnapshot {
   std::uint16_t cols = 0;
   std::uint16_t rows = 0;
-  RenderDirty dirty = RenderDirty::Clean;
   Colors colors;
   Cursor cursor;
   std::vector<Row> grid;
