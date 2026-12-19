@@ -31,6 +31,7 @@ RUN curl -sSLo /tmp/zig.tar.xz \
     && rm /tmp/zig.tar.xz
 
 ENV PATH="/opt/zig-x86_64-linux-${ZIG_VERSION}:${PATH}"
+ENV ZIG_GLOBAL_CACHE_DIR=/opt/zig-cache
 
 # Prebuild libghostty-vt. CI points FetchContent at this directory, so it
 # skips the download, and the kept .zig-cache makes the remaining `zig build`
