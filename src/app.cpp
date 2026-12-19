@@ -1008,7 +1008,10 @@ bool App::handle_event(const SDL_Event& event) {
       update_selection_to_pixel(x, y);
       return true;
     }
-    send_mouse_event(MouseAction::Motion, MouseButton::None, x, y);
+    // Motion during a drag must report the held button: button-event tracking
+    // (DECSET 1002, used by vim/nvim) drops motion events that carry no button,
+    // which is why a drag selection only appeared after the release.
+    send_mouse_event(MouseAction::Motion, held_mouse_button_, x, y);
     return true;
   }
   if (event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP) {
@@ -1040,6 +1043,11 @@ bool App::handle_event(const SDL_Event& event) {
     }
     any_mouse_button_pressed_ = press;
     send_mouse_event(press ? MouseAction::Press : MouseAction::Release, button, x, y);
+    if (press) {
+      held_mouse_button_ = button;
+    } else if (held_mouse_button_ == button) {
+      held_mouse_button_ = MouseButton::None;
+    }
     return true;
   }
   if (event.type == SDL_MOUSEWHEEL) {

@@ -161,6 +161,7 @@ class App {
   bool suppress_text_input_ = false;
   bool ctrl_held_ = false;
   bool any_mouse_button_pressed_ = false;
+  MouseButton held_mouse_button_ = MouseButton::None;
   bool selecting_ = false;
   int select_start_col_ = 0;
   int select_start_row_ = 0;
