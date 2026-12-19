@@ -6,6 +6,11 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstring>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace zordak {
 namespace {
@@ -206,5 +211,392 @@ bool build_text(const std::string& font_path, std::string_view message, int pixe
 
   return true;
 }
+
+struct GlyphCache::Impl {
+  struct Entry {
+    Glyph glyph;
+    std::uint64_t last_used = 0;
+    std::uint64_t frame = 0;
+  };
+
+  FT_Library library = nullptr;
+  FT_Face face = nullptr;
+  int pixel_size = 0;
+  int ascent = 0;
+  int line_height = 0;
+  int cell_width = 0;
+  int atlas_size = 0;
+  int cursor_x = 0;
+  int cursor_y = 0;
+  int row_height = 0;
+  std::vector<std::uint8_t> pixels;
+  std::unordered_map<std::string, Entry> entries;
+  std::uint64_t frame_counter = 0;
+  std::uint64_t use_counter = 0;
+  std::size_t rasterize_count = 0;
+  std::size_t eviction_count = 0;
+  bool dirty = true;
+
+  ~Impl() {
+    if (face != nullptr) FT_Done_Face(face);
+    if (library != nullptr) FT_Done_FreeType(library);
+  }
+
+  static constexpr int kPad = 2;
+  static constexpr std::size_t kMaxEntries = 4096;
+
+  void reset_packing() {
+    std::fill(pixels.begin(), pixels.end(), 0);
+    if (!pixels.empty()) pixels[0] = 255;
+    cursor_x = kPad;
+    cursor_y = kPad;
+    row_height = 0;
+  }
+
+  struct Part {
+    int dest_x = 0;
+    int dest_y = 0;
+    int width = 0;
+    int height = 0;
+    int advance = 0;
+    std::vector<std::uint8_t> pixels;
+  };
+
+  bool load_part(std::uint32_t codepoint, int pen_x, Part& part) {
+    FT_UInt index = FT_Get_Char_Index(face, codepoint);
+    if (index == 0) {
+      index = FT_Get_Char_Index(face, '?');
+    }
+    if (index == 0 && codepoint != 0) {
+      index = 0;
+    }
+    if (FT_Load_Glyph(face, index, FT_LOAD_RENDER) != 0) {
+      return false;
+    }
+    const FT_GlyphSlot slot = face->glyph;
+    part.advance = static_cast<int>((slot->advance.x + 32) >> 6);
+    part.width = static_cast<int>(slot->bitmap.width);
+    part.height = static_cast<int>(slot->bitmap.rows);
+    part.dest_x = pen_x + slot->bitmap_left;
+    part.dest_y = ascent - slot->bitmap_top;
+    part.pixels.assign(static_cast<std::size_t>(part.width) * static_cast<std::size_t>(part.height),
+                       0);
+    const int pitch = slot->bitmap.pitch >= 0 ? slot->bitmap.pitch : -slot->bitmap.pitch;
+    for (int row = 0; row < part.height; ++row) {
+      const auto row_offset = static_cast<std::ptrdiff_t>(row) * static_cast<std::ptrdiff_t>(pitch);
+      const unsigned char* src = slot->bitmap.buffer + row_offset;
+      std::copy(
+          src, src + part.width,
+          part.pixels.begin() + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(row) *
+                                                            static_cast<std::size_t>(part.width)));
+    }
+    return true;
+  }
+
+  bool can_pack(int width, int height) const {
+    if (width <= 0 || height <= 0) return true;
+    if (width + 2 * kPad > atlas_size || height + 2 * kPad > atlas_size) return false;
+    int x = cursor_x;
+    int y = cursor_y;
+    int row_h = row_height;
+    if (x + width + kPad > atlas_size) {
+      x = kPad;
+      y += row_h + kPad;
+      row_h = 0;
+    }
+    return y + height + kPad <= atlas_size;
+  }
+
+  bool pack(int width, int height, const std::vector<std::uint8_t>& src, int& out_x, int& out_y) {
+    if (width <= 0 || height <= 0) {
+      out_x = 0;
+      out_y = 0;
+      return true;
+    }
+    if (cursor_x + width + kPad > atlas_size) {
+      cursor_x = kPad;
+      cursor_y += row_height + kPad;
+      row_height = 0;
+    }
+    if (cursor_y + height + kPad > atlas_size) {
+      return false;
+    }
+    out_x = cursor_x;
+    out_y = cursor_y;
+    for (int row = 0; row < height; ++row) {
+      const auto src_offset = static_cast<std::size_t>(row) * static_cast<std::size_t>(width);
+      const auto dst_offset =
+          static_cast<std::size_t>(cursor_y + row) * static_cast<std::size_t>(atlas_size) +
+          static_cast<std::size_t>(cursor_x);
+      std::copy(
+          src.begin() + static_cast<std::ptrdiff_t>(src_offset),
+          src.begin() + static_cast<std::ptrdiff_t>(src_offset + static_cast<std::size_t>(width)),
+          pixels.begin() + static_cast<std::ptrdiff_t>(dst_offset));
+    }
+    cursor_x += width + kPad;
+    row_height = std::max(row_height, height);
+    return true;
+  }
+
+  void evict_unpinned_and_repack() {
+    // Keep glyphs pinned by the current frame; evict everything else and
+    // repack pinned bitmaps at fresh atlas coordinates.
+    struct Pinned {
+      std::string key;
+      std::vector<std::uint8_t> pixels;
+      Glyph glyph;
+    };
+    std::vector<Pinned> pinned;
+    for (const auto& [key, entry] : entries) {
+      if (entry.frame == frame_counter && entry.glyph.width > 0 && entry.glyph.height > 0) {
+        Pinned p;
+        p.key = key;
+        p.glyph = entry.glyph;
+        p.pixels.resize(static_cast<std::size_t>(entry.glyph.width) *
+                        static_cast<std::size_t>(entry.glyph.height));
+        for (int row = 0; row < entry.glyph.height; ++row) {
+          const auto src = static_cast<std::size_t>(entry.glyph.atlas_y + row) *
+                               static_cast<std::size_t>(atlas_size) +
+                           static_cast<std::size_t>(entry.glyph.atlas_x);
+          const auto dst =
+              static_cast<std::size_t>(row) * static_cast<std::size_t>(entry.glyph.width);
+          std::copy(pixels.begin() + static_cast<std::ptrdiff_t>(src),
+                    pixels.begin() + static_cast<std::ptrdiff_t>(
+                                         src + static_cast<std::size_t>(entry.glyph.width)),
+                    p.pixels.begin() + static_cast<std::ptrdiff_t>(dst));
+        }
+        pinned.push_back(std::move(p));
+      }
+    }
+
+    std::unordered_map<std::string, Entry> kept;
+    for (auto& [key, entry] : entries) {
+      if (entry.frame == frame_counter) {
+        kept.emplace(key, std::move(entry));
+      }
+    }
+    eviction_count += entries.size() - kept.size();
+    entries = std::move(kept);
+    reset_packing();
+    for (Pinned& p : pinned) {
+      int x = 0;
+      int y = 0;
+      if (!pack(p.glyph.width, p.glyph.height, p.pixels, x, y)) {
+        // Current frame alone exceeds atlas capacity; drop it.
+        entries.erase(p.key);
+        ++eviction_count;
+        continue;
+      }
+      auto it = entries.find(p.key);
+      if (it != entries.end()) {
+        it->second.glyph.atlas_x = x;
+        it->second.glyph.atlas_y = y;
+      }
+    }
+    dirty = true;
+  }
+
+  Glyph rasterize(std::string_view graphemes) {
+    ++rasterize_count;
+    std::vector<std::uint32_t> codepoints;
+    for (std::size_t i = 0; i < graphemes.size();) {
+      const auto lead = static_cast<unsigned char>(graphemes[i]);
+      std::uint32_t cp = 0xFFFD;
+      std::size_t len = 1;
+      if (lead < 0x80) {
+        cp = lead;
+      } else if ((lead & 0xE0) == 0xC0 && i + 1 < graphemes.size()) {
+        cp = ((lead & 0x1Fu) << 6) | (static_cast<unsigned char>(graphemes[i + 1]) & 0x3Fu);
+        len = 2;
+      } else if ((lead & 0xF0) == 0xE0 && i + 2 < graphemes.size()) {
+        cp = ((lead & 0x0Fu) << 12) |
+             ((static_cast<unsigned char>(graphemes[i + 1]) & 0x3Fu) << 6) |
+             (static_cast<unsigned char>(graphemes[i + 2]) & 0x3Fu);
+        len = 3;
+      } else if ((lead & 0xF8) == 0xF0 && i + 3 < graphemes.size()) {
+        cp = ((lead & 0x07u) << 18) |
+             ((static_cast<unsigned char>(graphemes[i + 1]) & 0x3Fu) << 12) |
+             ((static_cast<unsigned char>(graphemes[i + 2]) & 0x3Fu) << 6) |
+             (static_cast<unsigned char>(graphemes[i + 3]) & 0x3Fu);
+        len = 4;
+      }
+      codepoints.push_back(cp);
+      i += len;
+    }
+
+    Glyph result;
+    if (codepoints.empty()) {
+      return result;
+    }
+    std::vector<Part> parts;
+    parts.reserve(codepoints.size());
+    int pen_x = 0;
+    int total_advance = 0;
+    int min_x = 0;
+    int min_y = 0;
+    int max_x = 0;
+    int max_y = 0;
+    bool any_ink = false;
+    for (const std::uint32_t cp : codepoints) {
+      Part part;
+      if (!load_part(cp, pen_x, part)) {
+        continue;
+      }
+      if (part.width > 0 && part.height > 0) {
+        min_x = any_ink ? std::min(min_x, part.dest_x) : part.dest_x;
+        min_y = any_ink ? std::min(min_y, part.dest_y) : part.dest_y;
+        max_x = any_ink ? std::max(max_x, part.dest_x + part.width) : part.dest_x + part.width;
+        max_y = any_ink ? std::max(max_y, part.dest_y + part.height) : part.dest_y + part.height;
+        any_ink = true;
+      }
+      pen_x += part.advance;
+      total_advance += part.advance;
+      parts.push_back(std::move(part));
+    }
+    result.advance = total_advance;
+    if (!any_ink) {
+      return result;
+    }
+    result.bitmap_left = min_x;
+    result.bitmap_top = ascent - min_y;
+    result.width = max_x - min_x;
+    result.height = max_y - min_y;
+    std::vector<std::uint8_t> composite(
+        static_cast<std::size_t>(result.width) * static_cast<std::size_t>(result.height), 0);
+    for (const Part& part : parts) {
+      if (part.width <= 0 || part.height <= 0) continue;
+      const int base_x = part.dest_x - min_x;
+      const int base_y = part.dest_y - min_y;
+      for (int row = 0; row < part.height; ++row) {
+        const auto src_offset =
+            static_cast<std::size_t>(row) * static_cast<std::size_t>(part.width);
+        const auto dst_offset =
+            static_cast<std::size_t>(base_y + row) * static_cast<std::size_t>(result.width) +
+            static_cast<std::size_t>(base_x);
+        for (int col = 0; col < part.width; ++col) {
+          const std::uint8_t value = part.pixels[src_offset + static_cast<std::size_t>(col)];
+          auto& dst = composite[dst_offset + static_cast<std::size_t>(col)];
+          dst = std::max(dst, value);
+        }
+      }
+    }
+
+    if (!can_pack(result.width, result.height)) {
+      evict_unpinned_and_repack();
+      if (!can_pack(result.width, result.height)) {
+        // Still not enough room (pinned frame too large): evict everything.
+        eviction_count += entries.size();
+        entries.clear();
+        reset_packing();
+        dirty = true;
+      }
+    }
+    int atlas_x = 0;
+    int atlas_y = 0;
+    if (!pack(result.width, result.height, composite, atlas_x, atlas_y)) {
+      result.width = 0;
+      result.height = 0;
+      return result;
+    }
+    result.atlas_x = atlas_x;
+    result.atlas_y = atlas_y;
+    dirty = true;
+    return result;
+  }
+};
+
+GlyphCache::GlyphCache() : impl_(std::make_unique<Impl>()) {}
+GlyphCache::~GlyphCache() = default;
+GlyphCache::GlyphCache(GlyphCache&&) noexcept = default;
+GlyphCache& GlyphCache::operator=(GlyphCache&&) noexcept = default;
+
+bool GlyphCache::init(const std::string& font_path, int pixel_size, int atlas_size,
+                      std::string& error) {
+  if (pixel_size < 1) pixel_size = 1;
+  if (atlas_size < 64) atlas_size = 64;
+  auto next = std::make_unique<Impl>();
+  if (FT_Init_FreeType(&next->library) != 0) {
+    error = "FreeType initialisation failed";
+    return false;
+  }
+  if (FT_New_Face(next->library, font_path.c_str(), 0, &next->face) != 0) {
+    error = "cannot open font: " + font_path;
+    return false;
+  }
+  if (FT_Set_Pixel_Sizes(next->face, 0, static_cast<FT_UInt>(pixel_size)) != 0) {
+    error = "cannot set font size";
+    return false;
+  }
+  next->pixel_size = pixel_size;
+  next->ascent = static_cast<int>(next->face->size->metrics.ascender >> 6);
+  next->line_height = static_cast<int>((next->face->size->metrics.height + 63) >> 6);
+  next->cell_width = 0;
+  for (unsigned long code = static_cast<unsigned long>(kFirstAscii);
+       code <= static_cast<unsigned long>(kLastAscii); ++code) {
+    if (FT_Load_Char(next->face, code, FT_LOAD_DEFAULT) != 0) continue;
+    const int advance = static_cast<int>((next->face->glyph->advance.x + 32) >> 6);
+    next->cell_width = std::max(next->cell_width, advance);
+  }
+  if (next->cell_width <= 0) next->cell_width = std::max(1, pixel_size / 2);
+  next->atlas_size = atlas_size;
+  next->pixels.assign(static_cast<std::size_t>(atlas_size) * static_cast<std::size_t>(atlas_size),
+                      0);
+  next->reset_packing();
+  impl_ = std::move(next);
+  return true;
+}
+
+void GlyphCache::begin_frame() { ++impl_->frame_counter; }
+
+const Glyph& GlyphCache::glyph(std::string_view graphemes) {
+  const std::string key(graphemes);
+  auto it = impl_->entries.find(key);
+  if (it != impl_->entries.end()) {
+    it->second.frame = impl_->frame_counter;
+    it->second.last_used = ++impl_->use_counter;
+    return it->second.glyph;
+  }
+
+  if (impl_->entries.size() >= Impl::kMaxEntries) {
+    // Evict the least-recently-used unpinned entry.
+    auto victim = impl_->entries.end();
+    for (auto iter = impl_->entries.begin(); iter != impl_->entries.end(); ++iter) {
+      if (iter->second.frame == impl_->frame_counter) continue;
+      if (victim == impl_->entries.end() || iter->second.last_used < victim->second.last_used) {
+        victim = iter;
+      }
+    }
+    if (victim != impl_->entries.end()) {
+      impl_->entries.erase(victim);
+      ++impl_->eviction_count;
+    }
+  }
+
+  Impl::Entry entry;
+  entry.glyph = impl_->rasterize(graphemes);
+  entry.frame = impl_->frame_counter;
+  entry.last_used = ++impl_->use_counter;
+  auto [inserted, ok] = impl_->entries.emplace(key, std::move(entry));
+  (void)ok;
+  return inserted->second.glyph;
+}
+
+const Glyph* GlyphCache::find(std::string_view graphemes) const {
+  auto it = impl_->entries.find(std::string(graphemes));
+  return it == impl_->entries.end() ? nullptr : &it->second.glyph;
+}
+
+int GlyphCache::pixel_size() const { return impl_->pixel_size; }
+int GlyphCache::ascent() const { return impl_->ascent; }
+int GlyphCache::line_height() const { return impl_->line_height; }
+int GlyphCache::cell_width() const { return impl_->cell_width; }
+int GlyphCache::atlas_width() const { return impl_->atlas_size; }
+int GlyphCache::atlas_height() const { return impl_->atlas_size; }
+const std::vector<std::uint8_t>& GlyphCache::atlas_pixels() const { return impl_->pixels; }
+bool GlyphCache::atlas_dirty() const { return impl_->dirty; }
+void GlyphCache::clear_atlas_dirty() { impl_->dirty = false; }
+std::size_t GlyphCache::glyph_count() const { return impl_->entries.size(); }
+std::size_t GlyphCache::rasterize_count() const { return impl_->rasterize_count; }
+std::size_t GlyphCache::eviction_count() const { return impl_->eviction_count; }
 
 }  // namespace zordak

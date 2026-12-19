@@ -119,7 +119,7 @@ class App {
   int atlas_uniform_ = -1;
 
   std::string font_path_;
-  FontAtlas font_;
+  GlyphCache font_;
   int font_px_ = 0;
 
   std::unique_ptr<Terminal> terminal_;

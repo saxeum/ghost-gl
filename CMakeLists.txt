@@ -166,6 +166,15 @@ if(BUILD_TESTING)
   add_test(NAME zordak_clipboard_tests COMMAND zordak_clipboard_tests)
   set_tests_properties(zordak_clipboard_tests PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=offscreen"
                                                       TIMEOUT 30)
+
+  add_executable(zordak_glyph_cache_tests tests/test_glyph_cache.cpp)
+  target_link_libraries(zordak_glyph_cache_tests PRIVATE zordak_app_lib)
+  target_compile_definitions(zordak_glyph_cache_tests PRIVATE
+    ZORDAK_TEST_FONT="${CMAKE_CURRENT_SOURCE_DIR}/assets/MonofurNerdFontMono-Regular.ttf")
+  enable_warnings(zordak_glyph_cache_tests)
+  add_test(NAME zordak_glyph_cache_tests COMMAND zordak_glyph_cache_tests)
+  set_tests_properties(zordak_glyph_cache_tests PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=offscreen"
+                                                         TIMEOUT 30)
 endif()
 
 install(TARGETS zordak RUNTIME DESTINATION bin)

@@ -12,7 +12,9 @@ renderer, and the user interface around it.
 > clicks/motion/wheel are forwarded through libghostty-vt's mouse encoder when
 > the program enables tracking, otherwise wheel scrolls scrollback; focus
 > reporting (mode 1004) is wired too. Drag selection, clipboard copy/paste
-> (Ctrl+Shift+C/V) and OSC 52 clipboard callbacks are supported.
+> (Ctrl+Shift+C/V) and OSC 52 clipboard callbacks are supported. Glyphs are
+> rasterised on demand from a bounded Unicode/grapheme atlas cache (Latin-1,
+> combining marks, wide/CJK fallback) instead of fixed ASCII baking.
 
 ## Requirements
 
@@ -73,7 +75,7 @@ Useful overrides: `BUILD_TYPE=Release`, `BUILD_DIR=build-release`,
 ```
 CMakeLists.txt              zordak_lib + zordak + tests/tools
 assets/MonofurNerdFontMono-Regular.ttf  font loaded at runtime
-include/zordak/text.hpp    FreeType atlas + metrics + textured mesh API
+include/zordak/text.hpp    FreeType metrics, dynamic GlyphCache, mesh API
 include/zordak/zoom.hpp    pure zoom-step and pan-clamping helpers (used by tests)
 include/zordak/terminal.hpp RAII libghostty-vt terminal + render state wrapper
 include/zordak/terminal_frame.hpp renderer-ready grid model with resolved colors
@@ -98,6 +100,7 @@ tests/test_resize.cpp       window resize/reflow, PTY winsize, 1x1 clamp tests
 tests/test_keyboard.cpp     SDL key encoding + PTY keyboard integration tests
 tests/test_mouse.cpp        scrollback wheel, mouse tracking, focus reporting tests
 tests/test_clipboard.cpp    OSC 52, paste modes, selection, copy/paste tests
+tests/test_glyph_cache.cpp  dynamic glyph cache, eviction, Unicode render tests
 tests/test_atlas.cpp        CLI: dumps the full atlas to PNG
 tests/test_atlas_image.cpp  CLI: reads the dumped PNG back and verifies it
 tests/test_specimen.cpp     CLI: renders the laid-out specimen sheet to PNG
