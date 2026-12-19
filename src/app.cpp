@@ -7,6 +7,7 @@
 #include <string_view>
 #include <utility>
 
+#include "config.hpp"
 #include "gl.hpp"
 #include "input.hpp"
 #include "pty.hpp"
@@ -314,6 +315,17 @@ App::~App() { shutdown(); }
 bool App::init(const AppOptions& options, std::string& error) {
   log_events_ = options.log_events;
   zoom_px_ = options.initial_zoom_px;
+  config_ = AppConfig{};
+  if (options.load_config) {
+    const std::string path =
+        options.config_path.empty() ? default_config_path() : options.config_path;
+    std::string config_error;
+    if (!load_config_file(path, config_, config_error)) {
+      std::fprintf(stderr, "zordak: config: %s\n", config_error.c_str());
+      std::fflush(stderr);
+      config_ = AppConfig{};
+    }
+  }
   spawn_pty_ = options.spawn_pty;
   pty_command_ = options.command;
 
@@ -719,6 +731,12 @@ bool App::sync_grid(int font_px, int drawable_width, int drawable_height, std::s
     terminal_ = std::make_unique<Terminal>(ucols, urows);
     render_state_ = std::make_unique<RenderState>();
     install_terminal_callbacks();
+    if (config_.theme.foreground.has_value()) {
+      terminal_->set_foreground_color(*config_.theme.foreground);
+    }
+    if (config_.theme.background.has_value()) {
+      terminal_->set_background_color(*config_.theme.background);
+    }
     terminal_->resize(ucols, urows, static_cast<std::uint32_t>(new_cell_w),
                       static_cast<std::uint32_t>(new_cell_h));
     if (spawn_pty_) {

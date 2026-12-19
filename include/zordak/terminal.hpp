@@ -144,6 +144,10 @@ class Terminal {
   /// Sets the cursor shape restored by DECSCUSR 0 (default cursor style).
   void set_default_cursor_style(CursorStyle style);
 
+  /// Overrides the terminal's default foreground/background colors.
+  void set_foreground_color(Color color);
+  void set_background_color(Color color);
+
   /// Scrolls the viewport by delta rows (negative scrolls up into scrollback).
   void scroll_viewport_delta(std::intptr_t delta_rows);
 

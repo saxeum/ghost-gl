@@ -76,6 +76,24 @@ without the flag for normal silent use, or `LOG_EVENTS=0 make run`.
 Useful overrides: `BUILD_TYPE=Release`, `BUILD_DIR=build-release`,
 `WARNINGS_AS_ERRORS=ON`, `LOG_EVENTS=0`, `WATCH_DELAY_MS=250`.
 
+## Configuration
+
+Optional user config lives at `$XDG_CONFIG_HOME/zordak/config.toml` (default
+`~/.config/zordak/config.toml`). It uses a small TOML subset for the theme
+(unknown sections/keys are ignored; invalid values log a warning and fall back
+to Ghostty defaults):
+
+```toml
+[theme]
+fg = "#c0caf5" # TokyoNight Storm foreground
+bg = "#24283b" # TokyoNight Storm background
+```
+
+Colors are `#RRGGBB` strings in single or double quotes. Setting `fg`/`bg`
+overrides the terminal default foreground/background (and default cursor color
+uses the themed foreground); the ANSI palette comes from libghostty-vt's
+defaults.
+
 ## Layout
 
 ```
@@ -91,6 +109,7 @@ src/zoom.cpp                zoom levels, pan clamp, center preservation
 src/terminal.cpp            libghostty-vt C API isolation
 src/terminal_frame.cpp      snapshot -> TerminalFrame conversion
 src/pty.hpp / src/pty.cpp   POSIX PTY spawn, nonblocking I/O, resize, reaping
+src/config.hpp / src/config.cpp user config.toml loader (theme fg/bg)
 src/input.hpp / src/input.cpp SDL keyboard/text/mouse event mapping
 src/gl.hpp / src/gl.cpp     runtime loader for the GL functions used
 src/app.hpp / src/app.cpp   SDL window, terminal grid rendering, input, draw loop
@@ -108,6 +127,7 @@ tests/test_mouse.cpp        scrollback wheel, mouse tracking, focus reporting te
 tests/test_clipboard.cpp    OSC 52, paste modes, selection, copy/paste tests
 tests/test_glyph_cache.cpp  dynamic glyph cache, eviction, Unicode render tests
 tests/test_zoom_app.cpp      Ctrl+wheel zoom, grid reflow, title, PTY winsize tests
+tests/test_config.cpp       config.toml parsing, path resolution, theme render tests
 tests/test_atlas.cpp        CLI: dumps the full atlas to PNG
 tests/test_atlas_image.cpp  CLI: reads the dumped PNG back and verifies it
 tests/test_specimen.cpp     CLI: renders the laid-out specimen sheet to PNG

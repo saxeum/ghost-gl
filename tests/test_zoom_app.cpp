@@ -88,6 +88,7 @@ void test_zoom_changes_font_grid_and_title() {
   options.window_width = 1200;
   options.window_height = 800;
   options.log_events = false;
+  options.load_config = false;
   options.spawn_pty = false;
   std::string error;
   expect(app.init(options, error), "init zoom app");
@@ -135,6 +136,7 @@ void test_zoom_updates_pty_winsize() {
   options.window_width = 800;
   options.window_height = 600;
   options.log_events = false;
+  options.load_config = false;
   options.spawn_pty = true;
   options.command = {"/bin/sh", "-c", "sleep 0.5; stty size"};
   std::string error;
@@ -159,6 +161,7 @@ void test_zoom_preserves_scrollback_view() {
   options.window_width = 800;
   options.window_height = 600;
   options.log_events = false;
+  options.load_config = false;
   options.spawn_pty = false;
   std::string error;
   expect(app.init(options, error), "init scrollback zoom app");

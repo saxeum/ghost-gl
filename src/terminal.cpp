@@ -779,6 +779,18 @@ std::string Terminal::selection_text() const {
   return text;
 }
 
+void Terminal::set_foreground_color(Color color) {
+  const GhosttyColorRgb rgb{color.r, color.g, color.b};
+  check(ghostty_terminal_set(impl_->handle, GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &rgb),
+        "ghostty_terminal_set(foreground_color)");
+}
+
+void Terminal::set_background_color(Color color) {
+  const GhosttyColorRgb rgb{color.r, color.g, color.b};
+  check(ghostty_terminal_set(impl_->handle, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &rgb),
+        "ghostty_terminal_set(background_color)");
+}
+
 void Terminal::set_default_cursor_style(CursorStyle style) {
   const GhosttyCursorStyle cursor_style = from_cursor_style(style);
   check(
