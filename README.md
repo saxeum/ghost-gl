@@ -5,10 +5,10 @@ OpenGL). Ghostty owns the terminal state (parsing, grid, scrollback, reflow,
 styles, modes, input encoding); zordak will own the PTY, window, OpenGL
 renderer, and the user interface around it.
 
-> **Current status:** the app renders a static ANSI sample through libghostty-vt's
-> render state on an OpenGL cell grid (FreeType glyph atlas, background and
-> cursor quads). PTY, keyboard input, and terminal interaction are tracked in
-> the GitHub epics and issues on this repository.
+> **Current status:** the app spawns the user's shell on a POSIX PTY and renders
+> its libghostty-vt terminal state on an OpenGL cell grid (FreeType glyph atlas,
+> background runs, styles, and cursor shapes). Keyboard/mouse input is not wired
+> yet; terminal interaction is tracked in the GitHub epics and issues.
 
 ## Requirements
 
@@ -37,10 +37,12 @@ make lint
 make clean
 ```
 
-Current app behavior (static sample until input/PTY wiring lands):
+Current app behavior:
 
-- Renders the fixed ANSI sample on a window-sized grid (cell metrics from FreeType).
+- Launches the user's shell (`$SHELL`, passwd fallback, `/bin/sh`) on a PTY and
+  displays prompt/output live; window title follows OSC title changes.
 - **Esc** or **Ctrl+Q** — quit.
+- Keyboard/mouse input, zoom, and scrollback navigation arrive in later issues.
 
 Event logging: `make run` passes `--log-events` by default; run `./build/zordak`
 without the flag for normal silent use, or `LOG_EVENTS=0 make run`.
@@ -72,6 +74,7 @@ tests/test_terminal.cpp     headless terminal/render-state wrapper tests
 tests/test_terminal_frame.cpp headless frame conversion/style/color tests
 tests/test_window.cpp       offscreen GL grid, text, cursor pixel checks
 tests/test_pty.cpp          PTY spawn/read/write/resize/status tests
+tests/test_app_pty.cpp      offscreen app + PTY shell output/title/DSR tests
 tests/test_atlas.cpp        CLI: dumps the full atlas to PNG
 tests/test_atlas_image.cpp  CLI: reads the dumped PNG back and verifies it
 tests/test_specimen.cpp     CLI: renders the laid-out specimen sheet to PNG

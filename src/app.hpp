@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "pty.hpp"
 #include "zordak/terminal.hpp"
 #include "zordak/terminal_frame.hpp"
 #include "zordak/text.hpp"
@@ -17,6 +18,11 @@ struct AppOptions {
   int window_width = 1200;
   int window_height = 800;
   bool log_events = false;
+  /// Spawn a PTY child on startup (default true). When false, the static ANSI
+  /// sample is shown instead (used by the renderer tests).
+  bool spawn_pty = true;
+  /// Command for the PTY child; empty spawns the user's shell.
+  std::vector<std::string> command;
 };
 
 struct GridVertex {
@@ -71,10 +77,19 @@ class App {
   [[nodiscard]] bool cursor_visible() const { return frame_.cursor.visible; }
   [[nodiscard]] bool cursor_blinking() const { return frame_.cursor.blinking; }
   [[nodiscard]] CursorStyle cursor_style() const { return frame_.cursor.style; }
+  [[nodiscard]] std::string window_title() const {
+    return title_.empty() ? std::string("zordak") : title_;
+  }
+  [[nodiscard]] std::string terminal_text() const;
+  [[nodiscard]] int bell_count() const { return bell_count_; }
+  /// True once the PTY reached EOF and the child has been reaped.
+  [[nodiscard]] bool should_close() const;
 
  private:
   bool load_font(int font_px, std::string& error);
   bool sync_grid(int font_px, int drawable_width, int drawable_height, std::string& error);
+  void install_terminal_callbacks();
+  void refresh_frame();
   void build_vertices();
   void upload_vertices();
 
@@ -97,6 +112,13 @@ class App {
 
   std::unique_ptr<Terminal> terminal_;
   std::unique_ptr<RenderState> render_state_;
+  std::unique_ptr<Pty> pty_;
+  Pty::ChildResult child_result_{};
+  bool spawn_pty_ = true;
+  std::vector<std::string> pty_command_;
+  bool pty_eof_ = false;
+  int bell_count_ = 0;
+  std::string title_;
   TerminalFrame frame_;
   std::vector<GridVertex> vertices_;
   int cols_ = 0;

@@ -137,6 +137,42 @@ void test_alternate_screen() {
   expect_eq(terminal.plain_text(), "main", "primary screen restored");
 }
 
+void test_effects_callbacks() {
+  zordak::Terminal terminal(80, 24);
+  std::string replies;
+  std::string title;
+  int bells = 0;
+  bool size_called = false;
+  terminal.set_write_pty_callback([&](std::string_view data) { replies.append(data); });
+  terminal.set_bell_callback([&]() { ++bells; });
+  terminal.set_title_changed_callback([&](std::string_view new_title) { title = new_title; });
+  terminal.set_size_callback([&](std::uint16_t& rows, std::uint16_t& cols,
+                                 std::uint32_t& cell_width, std::uint32_t& cell_height) {
+    rows = 24;
+    cols = 80;
+    cell_width = 15;
+    cell_height = 30;
+    size_called = true;
+    return true;
+  });
+
+  terminal.vt_write("\x1b[6n");
+  expect(replies == "\x1b[1;1R", "DSR query reply goes through write_pty");
+  terminal.vt_write("\x07");
+  expect(bells == 1, "BEL triggers bell callback");
+  terminal.vt_write("\x1b]0;my title\x07");
+  expect(title == "my title", "OSC title change callback receives title");
+
+  replies.clear();
+  terminal.vt_write("\x1b[18t");
+  expect(size_called, "XTWINOPS size query invokes size callback");
+  expect(replies == "\x1b[8;24;80t", "size report written through write_pty");
+
+  replies.clear();
+  terminal.vt_write("\x1b[?996n");
+  expect(!replies.empty(), "color scheme query gets a reply");
+}
+
 void test_default_cursor_style() {
   zordak::Terminal terminal(4, 2);
   terminal.set_default_cursor_style(zordak::CursorStyle::Bar);
@@ -185,6 +221,7 @@ int main() {
   test_cursor_movement_and_formatter_trim();
   test_alternate_screen();
   test_default_cursor_style();
+  test_effects_callbacks();
   test_scrollback_and_resize();
 
   if (failures != 0) {

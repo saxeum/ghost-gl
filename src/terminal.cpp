@@ -133,14 +133,98 @@ std::string cell_text(GhosttyRenderStateRowCells cells) {
 
 struct Terminal::Impl {
   GhosttyTerminal handle = nullptr;
+  std::function<void(std::string_view)> write_pty;
+  std::function<void()> bell;
+  std::function<void(std::string_view)> title_changed;
+  Terminal::SizeCallback size;
 
   ~Impl() {
     if (handle != nullptr) ghostty_terminal_free(handle);
+  }
+
+  static void on_write_pty(GhosttyTerminal, void* userdata, const std::uint8_t* data,
+                           std::size_t len) {
+    auto* self = static_cast<Impl*>(userdata);
+    if (!self->write_pty || data == nullptr || len == 0) return;
+    self->write_pty(std::string_view(reinterpret_cast<const char*>(data), len));
+  }
+
+  static void on_bell(GhosttyTerminal, void* userdata) {
+    auto* self = static_cast<Impl*>(userdata);
+    if (self->bell) self->bell();
+  }
+
+  static void on_title_changed(GhosttyTerminal terminal, void* userdata) {
+    auto* self = static_cast<Impl*>(userdata);
+    if (!self->title_changed) return;
+    GhosttyString title{};
+    if (ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_TITLE, &title) == GHOSTTY_SUCCESS &&
+        title.ptr != nullptr) {
+      self->title_changed(std::string_view(reinterpret_cast<const char*>(title.ptr), title.len));
+    } else {
+      self->title_changed(std::string_view{});
+    }
+  }
+
+  static bool on_size(GhosttyTerminal, void* userdata, GhosttySizeReportSize* out) {
+    auto* self = static_cast<Impl*>(userdata);
+    if (!self->size || out == nullptr) return false;
+    std::uint16_t rows = 0;
+    std::uint16_t cols = 0;
+    std::uint32_t cell_width = 0;
+    std::uint32_t cell_height = 0;
+    if (!self->size(rows, cols, cell_width, cell_height)) return false;
+    out->rows = rows;
+    out->columns = cols;
+    out->cell_width = cell_width;
+    out->cell_height = cell_height;
+    return true;
+  }
+
+  static bool on_device_attributes(GhosttyTerminal, void*, GhosttyDeviceAttributes*) {
+    // Return false so the library answers with its default VT220 attributes.
+    return false;
+  }
+
+  static GhosttyString on_xtversion(GhosttyTerminal, void*) {
+    static constexpr char kVersion[] = "zordak 0.1.0";
+    GhosttyString result{};
+    result.ptr = reinterpret_cast<const std::uint8_t*>(kVersion);
+    result.len = sizeof(kVersion) - 1;
+    return result;
+  }
+
+  static bool on_color_scheme(GhosttyTerminal, void*, GhosttyColorScheme* out_scheme) {
+    if (out_scheme != nullptr) *out_scheme = GHOSTTY_COLOR_SCHEME_DARK;
+    return true;
   }
 };
 
 Terminal::Terminal(std::uint16_t cols, std::uint16_t rows) : impl_(std::make_unique<Impl>()) {
   check(ghostty_terminal_new(nullptr, &impl_->handle, cols, rows), "ghostty_terminal_new");
+  check(ghostty_terminal_set(impl_->handle, GHOSTTY_TERMINAL_OPT_USERDATA, impl_.get()),
+        "ghostty_terminal_set(userdata)");
+  check(ghostty_terminal_set(impl_->handle, GHOSTTY_TERMINAL_OPT_WRITE_PTY,
+                             reinterpret_cast<const void*>(&Impl::on_write_pty)),
+        "ghostty_terminal_set(write_pty)");
+  check(ghostty_terminal_set(impl_->handle, GHOSTTY_TERMINAL_OPT_BELL,
+                             reinterpret_cast<const void*>(&Impl::on_bell)),
+        "ghostty_terminal_set(bell)");
+  check(ghostty_terminal_set(impl_->handle, GHOSTTY_TERMINAL_OPT_TITLE_CHANGED,
+                             reinterpret_cast<const void*>(&Impl::on_title_changed)),
+        "ghostty_terminal_set(title_changed)");
+  check(ghostty_terminal_set(impl_->handle, GHOSTTY_TERMINAL_OPT_SIZE,
+                             reinterpret_cast<const void*>(&Impl::on_size)),
+        "ghostty_terminal_set(size)");
+  check(ghostty_terminal_set(impl_->handle, GHOSTTY_TERMINAL_OPT_DEVICE_ATTRIBUTES,
+                             reinterpret_cast<const void*>(&Impl::on_device_attributes)),
+        "ghostty_terminal_set(device_attributes)");
+  check(ghostty_terminal_set(impl_->handle, GHOSTTY_TERMINAL_OPT_XTVERSION,
+                             reinterpret_cast<const void*>(&Impl::on_xtversion)),
+        "ghostty_terminal_set(xtversion)");
+  check(ghostty_terminal_set(impl_->handle, GHOSTTY_TERMINAL_OPT_COLOR_SCHEME,
+                             reinterpret_cast<const void*>(&Impl::on_color_scheme)),
+        "ghostty_terminal_set(color_scheme)");
 }
 
 Terminal::~Terminal() = default;
@@ -167,6 +251,20 @@ void Terminal::set_default_cursor_style(CursorStyle style) {
       ghostty_terminal_set(impl_->handle, GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_STYLE, &cursor_style),
       "ghostty_terminal_set(default_cursor_style)");
 }
+
+void Terminal::set_write_pty_callback(std::function<void(std::string_view)> callback) {
+  impl_->write_pty = std::move(callback);
+}
+
+void Terminal::set_bell_callback(std::function<void()> callback) {
+  impl_->bell = std::move(callback);
+}
+
+void Terminal::set_title_changed_callback(std::function<void(std::string_view)> callback) {
+  impl_->title_changed = std::move(callback);
+}
+
+void Terminal::set_size_callback(SizeCallback callback) { impl_->size = std::move(callback); }
 
 std::uint16_t Terminal::cols() const {
   std::uint16_t value = 0;
