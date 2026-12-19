@@ -172,7 +172,171 @@ class Terminal {
 
  private:
   friend class RenderState;
+  friend class KeyEncoder;
 
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
+};
+
+/// Key event phase.
+enum class KeyAction { Press, Repeat, Release };
+
+/// Keyboard modifier state (with optional right-side bits).
+struct KeyMods {
+  bool shift = false;
+  bool ctrl = false;
+  bool alt = false;
+  bool super = false;
+  bool caps_lock = false;
+  bool num_lock = false;
+  bool shift_right = false;
+  bool ctrl_right = false;
+  bool alt_right = false;
+  bool super_right = false;
+};
+
+/// Layout-independent physical keys mapped to libghostty-vt keys.
+enum class Key {
+  Unidentified,
+  A,
+  B,
+  C,
+  D,
+  E,
+  F,
+  G,
+  H,
+  I,
+  J,
+  K,
+  L,
+  M,
+  N,
+  O,
+  P,
+  Q,
+  R,
+  S,
+  T,
+  U,
+  V,
+  W,
+  X,
+  Y,
+  Z,
+  Digit0,
+  Digit1,
+  Digit2,
+  Digit3,
+  Digit4,
+  Digit5,
+  Digit6,
+  Digit7,
+  Digit8,
+  Digit9,
+  Backquote,
+  Backslash,
+  BracketLeft,
+  BracketRight,
+  Comma,
+  Equal,
+  IntlBackslash,
+  IntlRo,
+  IntlYen,
+  Minus,
+  Period,
+  Quote,
+  Semicolon,
+  Slash,
+  Space,
+  AltLeft,
+  AltRight,
+  Backspace,
+  CapsLock,
+  ContextMenu,
+  ControlLeft,
+  ControlRight,
+  Enter,
+  MetaLeft,
+  MetaRight,
+  ShiftLeft,
+  ShiftRight,
+  Tab,
+  Delete,
+  End,
+  Home,
+  Insert,
+  PageDown,
+  PageUp,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Escape,
+  PrintScreen,
+  ScrollLock,
+  Pause,
+  NumLock,
+  F1,
+  F2,
+  F3,
+  F4,
+  F5,
+  F6,
+  F7,
+  F8,
+  F9,
+  F10,
+  F11,
+  F12,
+  Numpad0,
+  Numpad1,
+  Numpad2,
+  Numpad3,
+  Numpad4,
+  Numpad5,
+  Numpad6,
+  Numpad7,
+  Numpad8,
+  Numpad9,
+  NumpadAdd,
+  NumpadSubtract,
+  NumpadMultiply,
+  NumpadDivide,
+  NumpadDecimal,
+  NumpadEnter,
+  NumpadEqual,
+};
+
+/// Key event passed to the terminal key encoder.
+struct KeyEvent {
+  Key key = Key::Unidentified;
+  KeyAction action = KeyAction::Press;
+  KeyMods mods;
+  /// UTF-8 text associated with the key (TextInput/IME or Alt combos).
+  std::string text;
+  /// Unshifted Unicode codepoint for the physical key, 0 if unknown.
+  std::uint32_t unshifted_codepoint = 0;
+};
+
+/// RAII wrapper around libghostty-vt's terminal key encoder.
+class KeyEncoder {
+ public:
+  KeyEncoder();
+  ~KeyEncoder();
+
+  KeyEncoder(KeyEncoder&&) noexcept;
+  KeyEncoder& operator=(KeyEncoder&&) noexcept;
+  KeyEncoder(const KeyEncoder&) = delete;
+  KeyEncoder& operator=(const KeyEncoder&) = delete;
+
+  /// Refreshes encoder options from the terminal's current input modes.
+  void sync_from_terminal(const Terminal& terminal);
+
+  /// Encodes a key event into bytes to write to the PTY (empty if none).
+  [[nodiscard]] std::string encode(const KeyEvent& event) const;
+
+ private:
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };

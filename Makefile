@@ -10,7 +10,7 @@ CTEST ?= ctest
 
 .DEFAULT_GOAL := help
 
-.PHONY: help configure build test run event-test watch-events atlas specimen format lint clean
+.PHONY: help configure build test run event-test watch-events watch-keyboard atlas specimen format lint clean
 
 help: ## Show this help message
 	@echo "Usage: make [target] [BUILD_TYPE=Release] [BUILD_DIR=build-x]"
@@ -35,6 +35,9 @@ event-test: build ## Run synthetic SDL event + framebuffer test headlessly
 
 watch-events: build ## Run the synthetic event test visibly (WATCH_DELAY_MS=250)
 	./$(BUILD_DIR)/zordak_event_tests --watch --delay-ms $(WATCH_DELAY_MS)
+
+watch-keyboard: build ## Run the synthetic keyboard test visibly (WATCH_DELAY_MS=250)
+	./$(BUILD_DIR)/zordak_keyboard_tests --watch --delay-ms $(WATCH_DELAY_MS)
 
 atlas: build ## Dump the full glyph atlas to build/atlas_<SIZE>.png
 	./$(BUILD_DIR)/atlas_dump assets/MonofurNerdFontMono-Regular.ttf $(SIZE) $(BUILD_DIR)/atlas_$(SIZE).png

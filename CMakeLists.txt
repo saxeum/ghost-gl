@@ -54,7 +54,7 @@ if(UNIX AND NOT APPLE)
 endif()
 enable_warnings(zordak_lib)
 
-add_library(zordak_app_lib STATIC src/app.cpp src/gl.cpp)
+add_library(zordak_app_lib STATIC src/app.cpp src/gl.cpp src/input.cpp)
 target_include_directories(zordak_app_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(zordak_app_lib PUBLIC zordak_lib PkgConfig::SDL2)
 enable_warnings(zordak_app_lib)
@@ -145,6 +145,13 @@ if(BUILD_TESTING)
   add_test(NAME zordak_resize_tests COMMAND zordak_resize_tests)
   set_tests_properties(zordak_resize_tests PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=offscreen"
                                                     TIMEOUT 30)
+
+  add_executable(zordak_keyboard_tests tests/test_keyboard.cpp)
+  target_link_libraries(zordak_keyboard_tests PRIVATE zordak_app_lib)
+  enable_warnings(zordak_keyboard_tests)
+  add_test(NAME zordak_keyboard_tests COMMAND zordak_keyboard_tests)
+  set_tests_properties(zordak_keyboard_tests PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=offscreen"
+                                                         TIMEOUT 30)
 endif()
 
 install(TARGETS zordak RUNTIME DESTINATION bin)

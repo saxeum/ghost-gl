@@ -420,12 +420,18 @@ int main(int argc, char** argv) {
          "restored cursor cell is solid");
   expect(restored_cursor == cursor_color, "restored cursor uses cursor color");
 
-  // Escape still quits.
+  // Plain Escape is forwarded (does not quit); Ctrl+Shift+Q quits.
   SDL_Event esc{};
   esc.type = SDL_KEYDOWN;
   esc.key.keysym.sym = SDLK_ESCAPE;
   esc.key.keysym.scancode = SDL_SCANCODE_ESCAPE;
-  expect(!app.handle_event(esc), "Escape quits");
+  expect(app.handle_event(esc), "Escape is forwarded, does not quit");
+  SDL_Event quit{};
+  quit.type = SDL_KEYDOWN;
+  quit.key.keysym.sym = SDLK_q;
+  quit.key.keysym.scancode = SDL_SCANCODE_Q;
+  quit.key.keysym.mod = KMOD_CTRL | KMOD_SHIFT;
+  expect(!app.handle_event(quit), "Ctrl+Shift+Q quits");
 
   app.shutdown();
   if (failures == 0) {

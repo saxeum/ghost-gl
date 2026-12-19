@@ -129,6 +129,257 @@ std::string cell_text(GhosttyRenderStateRowCells cells) {
   return text;
 }
 
+GhosttyKey to_ghostty_key(Key key) {
+  switch (key) {
+    case Key::A:
+      return GHOSTTY_KEY_A;
+    case Key::B:
+      return GHOSTTY_KEY_B;
+    case Key::C:
+      return GHOSTTY_KEY_C;
+    case Key::D:
+      return GHOSTTY_KEY_D;
+    case Key::E:
+      return GHOSTTY_KEY_E;
+    case Key::F:
+      return GHOSTTY_KEY_F;
+    case Key::G:
+      return GHOSTTY_KEY_G;
+    case Key::H:
+      return GHOSTTY_KEY_H;
+    case Key::I:
+      return GHOSTTY_KEY_I;
+    case Key::J:
+      return GHOSTTY_KEY_J;
+    case Key::K:
+      return GHOSTTY_KEY_K;
+    case Key::L:
+      return GHOSTTY_KEY_L;
+    case Key::M:
+      return GHOSTTY_KEY_M;
+    case Key::N:
+      return GHOSTTY_KEY_N;
+    case Key::O:
+      return GHOSTTY_KEY_O;
+    case Key::P:
+      return GHOSTTY_KEY_P;
+    case Key::Q:
+      return GHOSTTY_KEY_Q;
+    case Key::R:
+      return GHOSTTY_KEY_R;
+    case Key::S:
+      return GHOSTTY_KEY_S;
+    case Key::T:
+      return GHOSTTY_KEY_T;
+    case Key::U:
+      return GHOSTTY_KEY_U;
+    case Key::V:
+      return GHOSTTY_KEY_V;
+    case Key::W:
+      return GHOSTTY_KEY_W;
+    case Key::X:
+      return GHOSTTY_KEY_X;
+    case Key::Y:
+      return GHOSTTY_KEY_Y;
+    case Key::Z:
+      return GHOSTTY_KEY_Z;
+    case Key::Digit0:
+      return GHOSTTY_KEY_DIGIT_0;
+    case Key::Digit1:
+      return GHOSTTY_KEY_DIGIT_1;
+    case Key::Digit2:
+      return GHOSTTY_KEY_DIGIT_2;
+    case Key::Digit3:
+      return GHOSTTY_KEY_DIGIT_3;
+    case Key::Digit4:
+      return GHOSTTY_KEY_DIGIT_4;
+    case Key::Digit5:
+      return GHOSTTY_KEY_DIGIT_5;
+    case Key::Digit6:
+      return GHOSTTY_KEY_DIGIT_6;
+    case Key::Digit7:
+      return GHOSTTY_KEY_DIGIT_7;
+    case Key::Digit8:
+      return GHOSTTY_KEY_DIGIT_8;
+    case Key::Digit9:
+      return GHOSTTY_KEY_DIGIT_9;
+    case Key::Backquote:
+      return GHOSTTY_KEY_BACKQUOTE;
+    case Key::Backslash:
+      return GHOSTTY_KEY_BACKSLASH;
+    case Key::BracketLeft:
+      return GHOSTTY_KEY_BRACKET_LEFT;
+    case Key::BracketRight:
+      return GHOSTTY_KEY_BRACKET_RIGHT;
+    case Key::Comma:
+      return GHOSTTY_KEY_COMMA;
+    case Key::Equal:
+      return GHOSTTY_KEY_EQUAL;
+    case Key::IntlBackslash:
+      return GHOSTTY_KEY_INTL_BACKSLASH;
+    case Key::IntlRo:
+      return GHOSTTY_KEY_INTL_RO;
+    case Key::IntlYen:
+      return GHOSTTY_KEY_INTL_YEN;
+    case Key::Minus:
+      return GHOSTTY_KEY_MINUS;
+    case Key::Period:
+      return GHOSTTY_KEY_PERIOD;
+    case Key::Quote:
+      return GHOSTTY_KEY_QUOTE;
+    case Key::Semicolon:
+      return GHOSTTY_KEY_SEMICOLON;
+    case Key::Slash:
+      return GHOSTTY_KEY_SLASH;
+    case Key::Space:
+      return GHOSTTY_KEY_SPACE;
+    case Key::AltLeft:
+      return GHOSTTY_KEY_ALT_LEFT;
+    case Key::AltRight:
+      return GHOSTTY_KEY_ALT_RIGHT;
+    case Key::Backspace:
+      return GHOSTTY_KEY_BACKSPACE;
+    case Key::CapsLock:
+      return GHOSTTY_KEY_CAPS_LOCK;
+    case Key::ContextMenu:
+      return GHOSTTY_KEY_CONTEXT_MENU;
+    case Key::ControlLeft:
+      return GHOSTTY_KEY_CONTROL_LEFT;
+    case Key::ControlRight:
+      return GHOSTTY_KEY_CONTROL_RIGHT;
+    case Key::Enter:
+      return GHOSTTY_KEY_ENTER;
+    case Key::MetaLeft:
+      return GHOSTTY_KEY_META_LEFT;
+    case Key::MetaRight:
+      return GHOSTTY_KEY_META_RIGHT;
+    case Key::ShiftLeft:
+      return GHOSTTY_KEY_SHIFT_LEFT;
+    case Key::ShiftRight:
+      return GHOSTTY_KEY_SHIFT_RIGHT;
+    case Key::Tab:
+      return GHOSTTY_KEY_TAB;
+    case Key::Delete:
+      return GHOSTTY_KEY_DELETE;
+    case Key::End:
+      return GHOSTTY_KEY_END;
+    case Key::Home:
+      return GHOSTTY_KEY_HOME;
+    case Key::Insert:
+      return GHOSTTY_KEY_INSERT;
+    case Key::PageDown:
+      return GHOSTTY_KEY_PAGE_DOWN;
+    case Key::PageUp:
+      return GHOSTTY_KEY_PAGE_UP;
+    case Key::ArrowDown:
+      return GHOSTTY_KEY_ARROW_DOWN;
+    case Key::ArrowLeft:
+      return GHOSTTY_KEY_ARROW_LEFT;
+    case Key::ArrowRight:
+      return GHOSTTY_KEY_ARROW_RIGHT;
+    case Key::ArrowUp:
+      return GHOSTTY_KEY_ARROW_UP;
+    case Key::Escape:
+      return GHOSTTY_KEY_ESCAPE;
+    case Key::PrintScreen:
+      return GHOSTTY_KEY_PRINT_SCREEN;
+    case Key::ScrollLock:
+      return GHOSTTY_KEY_SCROLL_LOCK;
+    case Key::Pause:
+      return GHOSTTY_KEY_PAUSE;
+    case Key::NumLock:
+      return GHOSTTY_KEY_NUM_LOCK;
+    case Key::F1:
+      return GHOSTTY_KEY_F1;
+    case Key::F2:
+      return GHOSTTY_KEY_F2;
+    case Key::F3:
+      return GHOSTTY_KEY_F3;
+    case Key::F4:
+      return GHOSTTY_KEY_F4;
+    case Key::F5:
+      return GHOSTTY_KEY_F5;
+    case Key::F6:
+      return GHOSTTY_KEY_F6;
+    case Key::F7:
+      return GHOSTTY_KEY_F7;
+    case Key::F8:
+      return GHOSTTY_KEY_F8;
+    case Key::F9:
+      return GHOSTTY_KEY_F9;
+    case Key::F10:
+      return GHOSTTY_KEY_F10;
+    case Key::F11:
+      return GHOSTTY_KEY_F11;
+    case Key::F12:
+      return GHOSTTY_KEY_F12;
+    case Key::Numpad0:
+      return GHOSTTY_KEY_NUMPAD_0;
+    case Key::Numpad1:
+      return GHOSTTY_KEY_NUMPAD_1;
+    case Key::Numpad2:
+      return GHOSTTY_KEY_NUMPAD_2;
+    case Key::Numpad3:
+      return GHOSTTY_KEY_NUMPAD_3;
+    case Key::Numpad4:
+      return GHOSTTY_KEY_NUMPAD_4;
+    case Key::Numpad5:
+      return GHOSTTY_KEY_NUMPAD_5;
+    case Key::Numpad6:
+      return GHOSTTY_KEY_NUMPAD_6;
+    case Key::Numpad7:
+      return GHOSTTY_KEY_NUMPAD_7;
+    case Key::Numpad8:
+      return GHOSTTY_KEY_NUMPAD_8;
+    case Key::Numpad9:
+      return GHOSTTY_KEY_NUMPAD_9;
+    case Key::NumpadAdd:
+      return GHOSTTY_KEY_NUMPAD_ADD;
+    case Key::NumpadSubtract:
+      return GHOSTTY_KEY_NUMPAD_SUBTRACT;
+    case Key::NumpadMultiply:
+      return GHOSTTY_KEY_NUMPAD_MULTIPLY;
+    case Key::NumpadDivide:
+      return GHOSTTY_KEY_NUMPAD_DIVIDE;
+    case Key::NumpadDecimal:
+      return GHOSTTY_KEY_NUMPAD_DECIMAL;
+    case Key::NumpadEnter:
+      return GHOSTTY_KEY_NUMPAD_ENTER;
+    case Key::NumpadEqual:
+      return GHOSTTY_KEY_NUMPAD_EQUAL;
+    case Key::Unidentified:
+    default:
+      return GHOSTTY_KEY_UNIDENTIFIED;
+  }
+}
+
+GhosttyMods to_ghostty_mods(const KeyMods& mods) {
+  GhosttyMods out = 0;
+  if (mods.shift) out |= GHOSTTY_MODS_SHIFT;
+  if (mods.ctrl) out |= GHOSTTY_MODS_CTRL;
+  if (mods.alt) out |= GHOSTTY_MODS_ALT;
+  if (mods.super) out |= GHOSTTY_MODS_SUPER;
+  if (mods.caps_lock) out |= GHOSTTY_MODS_CAPS_LOCK;
+  if (mods.num_lock) out |= GHOSTTY_MODS_NUM_LOCK;
+  if (mods.shift && mods.shift_right) out |= GHOSTTY_MODS_SHIFT_SIDE;
+  if (mods.ctrl && mods.ctrl_right) out |= GHOSTTY_MODS_CTRL_SIDE;
+  if (mods.alt && mods.alt_right) out |= GHOSTTY_MODS_ALT_SIDE;
+  if (mods.super && mods.super_right) out |= GHOSTTY_MODS_SUPER_SIDE;
+  return out;
+}
+
+GhosttyKeyAction to_ghostty_action(KeyAction action) {
+  switch (action) {
+    case KeyAction::Release:
+      return GHOSTTY_KEY_ACTION_RELEASE;
+    case KeyAction::Repeat:
+      return GHOSTTY_KEY_ACTION_REPEAT;
+    case KeyAction::Press:
+    default:
+      return GHOSTTY_KEY_ACTION_PRESS;
+  }
+}
+
 }  // namespace
 
 struct Terminal::Impl {
@@ -431,6 +682,69 @@ RenderSnapshot RenderState::snapshot() const {
   }
 
   return snapshot;
+}
+
+struct KeyEncoder::Impl {
+  GhosttyKeyEncoder encoder = nullptr;
+
+  ~Impl() {
+    if (encoder != nullptr) ghostty_key_encoder_free(encoder);
+  }
+};
+
+KeyEncoder::KeyEncoder() : impl_(std::make_unique<Impl>()) {
+  check(ghostty_key_encoder_new(nullptr, &impl_->encoder), "ghostty_key_encoder_new");
+}
+
+KeyEncoder::~KeyEncoder() = default;
+KeyEncoder::KeyEncoder(KeyEncoder&&) noexcept = default;
+KeyEncoder& KeyEncoder::operator=(KeyEncoder&&) noexcept = default;
+
+void KeyEncoder::sync_from_terminal(const Terminal& terminal) {
+  check(ghostty_key_encoder_set_from_terminal(impl_->encoder, terminal.impl_->handle),
+        "ghostty_key_encoder_set_from_terminal");
+}
+
+std::string KeyEncoder::encode(const KeyEvent& event) const {
+  GhosttyKeyEvent key_event = nullptr;
+  check(ghostty_key_event_new(nullptr, &key_event), "ghostty_key_event_new");
+  struct Guard {
+    GhosttyKeyEvent event;
+    ~Guard() {
+      if (event != nullptr) ghostty_key_event_free(event);
+    }
+  } guard{key_event};
+
+  check(ghostty_key_event_set_key(key_event, to_ghostty_key(event.key)), "key_event_set_key");
+  check(ghostty_key_event_set_action(key_event, to_ghostty_action(event.action)),
+        "key_event_set_action");
+  check(ghostty_key_event_set_mods(key_event, to_ghostty_mods(event.mods)), "key_event_set_mods");
+  if (!event.text.empty()) {
+    const GhosttyString text{reinterpret_cast<const std::uint8_t*>(event.text.data()),
+                             event.text.size()};
+    check(ghostty_key_event_set_utf8(key_event, text), "key_event_set_utf8");
+  }
+  if (event.unshifted_codepoint != 0) {
+    check(ghostty_key_event_set_unshifted_codepoint(key_event, event.unshifted_codepoint),
+          "key_event_set_unshifted_codepoint");
+  }
+
+  std::size_t needed = 0;
+  GhosttyResult result = ghostty_key_encoder_encode(impl_->encoder, key_event, nullptr, 0, &needed);
+  if (result == GHOSTTY_SUCCESS) {
+    return {};
+  }
+  if (result != GHOSTTY_OUT_OF_SPACE) {
+    check(result, "ghostty_key_encoder_encode(size)");
+  }
+  std::string out(needed, '\0');
+  std::size_t written = 0;
+  check(
+      ghostty_key_encoder_encode(impl_->encoder, key_event,
+                                 reinterpret_cast<std::uint8_t*>(out.data()), out.size(), &written),
+      "ghostty_key_encoder_encode");
+  out.resize(written);
+  return out;
 }
 
 }  // namespace zordak
