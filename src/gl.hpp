@@ -58,7 +58,6 @@ extern PFNGLENABLEVERTEXATTRIBARRAYPROC EnableVertexAttribArray;
 
 extern PFNGLGETUNIFORMLOCATIONPROC GetUniformLocation;
 extern PFNGLUNIFORM2FPROC Uniform2f;
-extern PFNGLUNIFORM3FPROC Uniform3f;
 extern PFNGLUNIFORM1IPROC Uniform1i;
 
 extern GenTexturesProc GenTextures;

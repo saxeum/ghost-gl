@@ -28,7 +28,6 @@ struct FrameCell {
 /// One row of a TerminalFrame.
 struct FrameRow {
   std::int32_t viewport_y = 0;
-  bool dirty = false;
   std::vector<FrameCell> cells;
 };
 
@@ -46,13 +45,9 @@ struct FrameRow {
 struct TerminalFrame {
   std::uint16_t cols = 0;
   std::uint16_t rows = 0;
-  RenderDirty dirty = RenderDirty::Clean;
   Colors colors;
   Cursor cursor;
   std::vector<FrameRow> grid;
-
-  /// True when the renderer should redraw the whole frame.
-  [[nodiscard]] bool full_redraw() const { return dirty == RenderDirty::Full; }
 
   /// Converts a render snapshot into a renderer-ready frame.
   [[nodiscard]] static TerminalFrame from_snapshot(const RenderSnapshot& snapshot);

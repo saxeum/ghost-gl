@@ -23,10 +23,8 @@ struct AppOptions {
   int window_height = 800;
   int initial_zoom_px = kDefaultTerminalFontPx;
   bool log_events = false;
-  /// Spawn a PTY child on startup (default true). When false, the static ANSI
-  /// sample is shown instead (used by the renderer tests).
-  bool spawn_pty = true;
-  /// Command for the PTY child; empty spawns the user's shell.
+  /// Command for the PTY child; empty spawns the user's shell. Tests that need a
+  /// static screen pass a command that prints one.
   std::vector<std::string> command;
   /// Load theme config from config_path (or the default XDG path when empty).
   bool load_config = true;
@@ -139,7 +137,6 @@ class App {
   std::unique_ptr<RenderState> render_state_;
   std::unique_ptr<Pty> pty_;
   Pty::ChildResult child_result_{};
-  bool spawn_pty_ = true;
   std::vector<std::string> pty_command_;
   bool pty_eof_ = false;
   int bell_count_ = 0;

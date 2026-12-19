@@ -39,7 +39,6 @@ PFNGLENABLEVERTEXATTRIBARRAYPROC EnableVertexAttribArray = nullptr;
 
 PFNGLGETUNIFORMLOCATIONPROC GetUniformLocation = nullptr;
 PFNGLUNIFORM2FPROC Uniform2f = nullptr;
-PFNGLUNIFORM3FPROC Uniform3f = nullptr;
 PFNGLUNIFORM1IPROC Uniform1i = nullptr;
 
 GenTexturesProc GenTextures = nullptr;
@@ -93,8 +92,8 @@ bool load(std::string& error) {
          load_fn(VertexAttribPointer, "glVertexAttribPointer", error) &&
          load_fn(EnableVertexAttribArray, "glEnableVertexAttribArray", error) &&
          load_fn(GetUniformLocation, "glGetUniformLocation", error) &&
-         load_fn(Uniform2f, "glUniform2f", error) && load_fn(Uniform3f, "glUniform3f", error) &&
-         load_fn(Uniform1i, "glUniform1i", error) && load_fn(GenTextures, "glGenTextures", error) &&
+         load_fn(Uniform2f, "glUniform2f", error) && load_fn(Uniform1i, "glUniform1i", error) &&
+         load_fn(GenTextures, "glGenTextures", error) &&
          load_fn(BindTexture, "glBindTexture", error) &&
          load_fn(TexImage2D, "glTexImage2D", error) &&
          load_fn(TexParameteri, "glTexParameteri", error) &&

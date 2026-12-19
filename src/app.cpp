@@ -20,18 +20,6 @@ constexpr std::string_view kFontFileBold = "MonofurNerdFontMono-Bold.ttf";
 constexpr std::string_view kFontFileItalic = "MonofurNerdFontMono-Italic.ttf";
 constexpr std::string_view kFontFileBoldItalic = "MonofurNerdFontMono-BoldItalic.ttf";
 
-// Static ANSI sample: colored text, background colors, faint/underline/
-// inverse/strikethrough/invisible styles, truecolor cell, blank cells, and a
-// cursor parked on a blank cell (zero-based row 5, column 9).
-constexpr std::string_view kTerminalSample =
-    "\x1b[1;32mzordak\x1b[0m \x1b[36mterminal grid\x1b[0m\r\n"
-    "\x1b[44;97m BLUE BG \x1b[0m plain text\r\n"
-    "\x1b[31mred\x1b[0m \x1b[33myellow\x1b[0m \x1b[35mmagenta\x1b[0m\r\n"
-    "\x1b[2mfaint\x1b[0m \x1b[4munderline\x1b[0m \x1b[7minverse\x1b[0m\r\n"
-    " \x1b[9mstrike\x1b[0m \x1b[8minvisible\x1b[0m \x1b[4:3mcurly\x1b[0m "
-    "\x1b[48;2;20;40;60m rgb \x1b[0m\r\n"
-    "\x1b[6;10H";
-
 constexpr std::string_view kVertexShader = R"GLSL(#version 330 core
 layout(location = 0) in vec2 a_pos;
 layout(location = 1) in vec2 a_uv;
@@ -336,7 +324,6 @@ bool App::init(const AppOptions& options, std::string& error) {
       config_ = AppConfig{};
     }
   }
-  spawn_pty_ = options.spawn_pty;
   pty_command_ = options.command;
 
   // sdl2-compat on Wayland defaults to scale-to-display compatibility mode,
@@ -748,19 +735,15 @@ bool App::sync_grid(int font_px, int drawable_width, int drawable_height, std::s
     }
     terminal_->resize(ucols, urows, static_cast<std::uint32_t>(new_cell_w),
                       static_cast<std::uint32_t>(new_cell_h));
-    if (spawn_pty_) {
-      pty_ = std::make_unique<Pty>();
-      Pty::Options options;
-      options.argv = pty_command_;
-      options.cols = ucols;
-      options.rows = urows;
-      options.pixel_width = pixel_width;
-      options.pixel_height = pixel_height;
-      if (!pty_->spawn(options, error)) {
-        return false;
-      }
-    } else {
-      terminal_->vt_write(kTerminalSample);
+    pty_ = std::make_unique<Pty>();
+    Pty::Options options;
+    options.argv = pty_command_;
+    options.cols = ucols;
+    options.rows = urows;
+    options.pixel_width = pixel_width;
+    options.pixel_height = pixel_height;
+    if (!pty_->spawn(options, error)) {
+      return false;
     }
   } else if (new_cols != cols_ || new_rows != rows_ || new_cell_w != cell_w_ ||
              new_cell_h != cell_h_) {
