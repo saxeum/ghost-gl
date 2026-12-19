@@ -2,8 +2,9 @@
 //
 // Reports, for the shipped faces and a range of pixel sizes: per-face metrics,
 // ink overflow past the cell box, atlas packing health (overlaps and neighbour
-// gaps), summed glyph coverage, the sRGB-vs-linear blending error, and what a
-// cache costs when a frame's working set does not fit the atlas.
+// gaps), summed glyph coverage, the gap between the sRGB-space and linear-light
+// blending of coverage (the bug fixed in #51), and what a cache costs when a
+// frame's working set does not fit the atlas.
 //
 // The numbers this prints are the measurements the font-quality epic cites. It
 // reads the pipeline through its public API and never mutates anything.
@@ -166,13 +167,14 @@ void print_face_table(const Options& opts) {
 }
 
 void print_gamma() {
-  std::printf("\n== sRGB vs linear-light blending ==\n");
+  std::printf("\n== coverage blending: sRGB space vs linear light ==\n");
   std::printf(
-      "(renderer blend: frag_color.a = coverage, GL_SRC_ALPHA into a non-sRGB default target)\n");
+      "(the renderer blends in linear light on an sRGB framebuffer since #51; the sRGB-space\n"
+      " column is the value it produced before, and the gap is what the fix removed)\n");
   int at = 0;
-  const double worst = font_quality::gamma_worst_error(242, 18, at);
-  std::printf("fg=242 bg=18 over R: worst error %.1f/255 (%.1f%%) at coverage=%d\n", worst,
-              worst / 255.0 * 100.0, at);
+  const double worst = font_quality::blending_space_gap(242, 18, at);
+  std::printf("fg=242 bg=18 over R: spaces differ by up to %.1f/255 (%.1f%%) at coverage=%d\n",
+              worst, worst / 255.0 * 100.0, at);
   std::printf("%-10s %-14s %-14s %s\n", "coverage", "sRGB-space", "linear-space", "delta");
   for (const font_quality::GammaSample& s : font_quality::gamma_table(242, 18)) {
     std::printf("%-10d %-14.1f %-14.1f %.1f\n", s.coverage, s.srgb_channel, s.linear_channel,
@@ -263,7 +265,7 @@ void write_json(const Options& opts) {
   const font_quality::FaceMetrics m =
       font_quality::measure_face(opts.font, opts.sizes.front(), error);
   int at = 0;
-  const double worst = font_quality::gamma_worst_error(242, 18, at);
+  const double worst = font_quality::blending_space_gap(242, 18, at);
   const font_quality::CacheRun run =
       font_quality::run_cache_workload(font_quality::regular_only(opts.font), opts.sizes.front(),
                                        2048, font_quality::mixed_workload(6400));
@@ -278,8 +280,8 @@ void write_json(const Options& opts) {
   out << R"(  "pixel_size": )" << opts.sizes.front() << R"(,)" << '\n';
   out << R"(  "metrics": {"ascent": )" << m.ascent << R"(, "line_height": )" << m.line_height
       << R"(, "cell_width": )" << m.cell_width << R"(},)" << '\n';
-  out << R"(  "gamma_worst_error_255": )" << worst << R"(,)" << '\n';
-  out << R"(  "gamma_worst_at_coverage": )" << at << R"(,)" << '\n';
+  out << R"(  "sRGB_vs_linear_gap_255": )" << worst << R"(,)" << '\n';
+  out << R"(  "sRGB_vs_linear_gap_at_coverage": )" << at << R"(,)" << '\n';
   out << R"(  "cache_2048": {"cold_ms": )" << run.first_frame_ms << R"(, "warm_ms": )"
       << run.repeat_frame_ms << R"(, "held": )" << run.glyphs_held << R"(, "rasterized": )"
       << run.rasterized << R"(, "evictions": )" << run.evictions << R"(})" << '\n';

@@ -110,6 +110,9 @@ if(BUILD_TESTING)
   # Offscreen SDL/OpenGL.
   zordak_test(zordak_input_tests test_input.cpp zordak_app_lib offscreen)
   zordak_test(zordak_render_tests test_render.cpp zordak_app_lib offscreen)
+  # The pixel tests reuse the font-quality measurement helpers (tests/) to
+  # compare rendered mid-coverage pixels against the glyph's coverage.
+  target_include_directories(zordak_render_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
   zordak_test(zordak_layout_tests test_layout.cpp zordak_app_lib offscreen)
   zordak_test(zordak_session_tests test_session.cpp zordak_app_lib offscreen)
 

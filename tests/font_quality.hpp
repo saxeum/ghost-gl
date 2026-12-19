@@ -192,9 +192,13 @@ inline GlyphBox to_box(std::uint32_t cp, const zordak::Glyph& g) {
 }
 
 // ---------------------------------------------------------------------------
-// Gamma: coverage is a linear-light quantity, but the renderer uses it as an
-// sRGB-space alpha (frag_color.a = v_color.a * coverage, blended with
-// GL_SRC_ALPHA/GL_ONE_MINUS_SRC_ALPHA into a non-sRGB framebuffer).
+// Gamma: coverage is a linear-light quantity. Blending it as an sRGB-space
+// alpha (frag_color.a = v_color.a * coverage against an sRGB-encoded target) is
+// wrong, and the difference below is how wrong — it is the size of the bug
+// fixed in issue #51, and the yardstick the rendered-pixel test in
+// tests/test_render.cpp measures against. The renderer now asks for an sRGB
+// framebuffer and decodes vertex colours in the shader, so the two agree on
+// screen; the table still separates the two spaces for analysis.
 // ---------------------------------------------------------------------------
 
 [[nodiscard]] inline double srgb_to_linear(double c) {
@@ -207,8 +211,8 @@ inline GlyphBox to_box(std::uint32_t cp, const zordak::Glyph& g) {
 
 struct GammaSample {
   int coverage = 0;
-  double srgb_channel = 0.0;    ///< what the current shader blend produces (0..255)
-  double linear_channel = 0.0;  ///< the gamma-correct result (0..255)
+  double srgb_channel = 0.0;    ///< blending in sRGB space (the pre-#51 behaviour)
+  double linear_channel = 0.0;  ///< blending in linear light (what the renderer does now)
   [[nodiscard]] double delta() const { return std::fabs(srgb_channel - linear_channel); }
 };
 
@@ -230,8 +234,9 @@ struct GammaSample {
   return out;
 }
 
-/// The largest disagreement in the table, and the coverage it happens at.
-[[nodiscard]] inline double gamma_worst_error(std::uint8_t fg, std::uint8_t bg, int& at_coverage) {
+/// The largest gap between the two blending spaces, and the coverage it occurs
+/// at. Zero at the extremes, so solid cells are unaffected either way.
+[[nodiscard]] inline double blending_space_gap(std::uint8_t fg, std::uint8_t bg, int& at_coverage) {
   double worst = 0.0;
   at_coverage = 0;
   for (const GammaSample& s : gamma_table(fg, bg)) {

@@ -85,6 +85,8 @@ class App {
   [[nodiscard]] int cursor_col() const { return cursor_col_; }
   [[nodiscard]] int cursor_row() const { return cursor_row_; }
   [[nodiscard]] bool cursor_visible() const { return frame_.cursor.visible; }
+  /// True when glyph coverage is blended in linear light (an sRGB framebuffer).
+  [[nodiscard]] bool linear_light_blending() const { return linear_light_; }
   [[nodiscard]] bool cursor_blinking() const { return frame_.cursor.blinking; }
   [[nodiscard]] CursorStyle cursor_style() const { return frame_.cursor.style; }
   [[nodiscard]] std::string window_title() const {
@@ -127,6 +129,9 @@ class App {
   unsigned int vbo_ = 0;
   int viewport_uniform_ = -1;
   int atlas_uniform_ = -1;
+  int linear_uniform_ = -1;
+  /// True when the framebuffer is sRGB-encoded, so coverage blends in linear light.
+  bool linear_light_ = false;
 
   AppConfig config_;
   FontFacePaths font_paths_;
