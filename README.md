@@ -11,7 +11,8 @@ renderer, and the user interface around it.
 > libghostty-vt's key encoder (including Kitty keyboard protocol). Mouse
 > clicks/motion/wheel are forwarded through libghostty-vt's mouse encoder when
 > the program enables tracking, otherwise wheel scrolls scrollback; focus
-> reporting (mode 1004) is wired too. Selection is tracked in the issues.
+> reporting (mode 1004) is wired too. Drag selection, clipboard copy/paste
+> (Ctrl+Shift+C/V) and OSC 52 clipboard callbacks are supported.
 
 ## Requirements
 
@@ -50,6 +51,10 @@ Current app behavior:
   Ctrl/Alt/Super combos, UTF-8 text, Kitty keyboard protocol) is encoded through
   libghostty-vt and written to the PTY. Plain Esc and Ctrl+Q go to programs
   (useful for `vim`, `cat`).
+- Drag with the left mouse button (when mouse tracking is off) to select text;
+  **Ctrl+Shift+C** copies the selection, **Ctrl+Shift+V** pastes (honoring
+  bracketed paste; unsafe unbracketed multiline pastes are refused). OSC 52
+  clipboard read/write uses the SDL clipboard.
 - **Ctrl+Shift+Q** — quit the app.
 - Mouse wheel scrolls the scrollback viewport when mouse tracking is off; on the
   alternate screen with alternate-scroll mode (1007) it sends cursor keys
@@ -92,6 +97,7 @@ tests/test_app_pty.cpp      offscreen app + PTY shell output/title/DSR tests
 tests/test_resize.cpp       window resize/reflow, PTY winsize, 1x1 clamp tests
 tests/test_keyboard.cpp     SDL key encoding + PTY keyboard integration tests
 tests/test_mouse.cpp        scrollback wheel, mouse tracking, focus reporting tests
+tests/test_clipboard.cpp    OSC 52, paste modes, selection, copy/paste tests
 tests/test_atlas.cpp        CLI: dumps the full atlas to PNG
 tests/test_atlas_image.cpp  CLI: reads the dumped PNG back and verifies it
 tests/test_specimen.cpp     CLI: renders the laid-out specimen sheet to PNG

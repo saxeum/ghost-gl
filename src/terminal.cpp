@@ -430,6 +430,8 @@ struct Terminal::Impl {
   std::function<void()> bell;
   std::function<void(std::string_view)> title_changed;
   Terminal::SizeCallback size;
+  Terminal::ClipboardReadCallback clipboard_read;
+  Terminal::ClipboardWriteCallback clipboard_write;
 
   ~Impl() {
     if (handle != nullptr) ghostty_terminal_free(handle);
@@ -456,6 +458,94 @@ struct Terminal::Impl {
       self->title_changed(std::string_view(reinterpret_cast<const char*>(title.ptr), title.len));
     } else {
       self->title_changed(std::string_view{});
+    }
+  }
+
+  static Terminal::ClipboardLocation from_clipboard_location(GhosttyClipboardLocation loc) {
+    switch (loc) {
+      case GHOSTTY_CLIPBOARD_LOCATION_SELECTION:
+        return Terminal::ClipboardLocation::Selection;
+      case GHOSTTY_CLIPBOARD_LOCATION_PRIMARY:
+        return Terminal::ClipboardLocation::Primary;
+      case GHOSTTY_CLIPBOARD_LOCATION_STANDARD:
+      default:
+        return Terminal::ClipboardLocation::Standard;
+    }
+  }
+
+  static void on_clipboard_write(GhosttyTerminal, void* userdata,
+                                 const GhosttyClipboardWrite* write) {
+    auto* self = static_cast<Impl*>(userdata);
+    if (write == nullptr) return;
+    std::vector<Terminal::ClipboardContent> contents;
+    contents.reserve(write->contents_len);
+    for (std::size_t i = 0; i < write->contents_len; ++i) {
+      const GhosttyClipboardContent& content = write->contents[i];
+      Terminal::ClipboardContent copy;
+      if (content.mime.ptr != nullptr) {
+        copy.mime.assign(reinterpret_cast<const char*>(content.mime.ptr), content.mime.len);
+      }
+      if (content.data.ptr != nullptr) {
+        copy.data.assign(reinterpret_cast<const char*>(content.data.ptr), content.data.len);
+      }
+      contents.push_back(std::move(copy));
+    }
+    bool ok = false;
+    if (self->clipboard_write) {
+      ok = self->clipboard_write(from_clipboard_location(write->location), contents);
+    }
+    if (write->reply != nullptr) {
+      GhosttyClipboardWriteReply reply = GHOSTTY_INIT_SIZED(GhosttyClipboardWriteReply);
+      reply.result = ok ? GHOSTTY_CLIPBOARD_WRITE_RESULT_SUCCESS
+                        : (self->clipboard_write ? GHOSTTY_CLIPBOARD_WRITE_RESULT_DENIED
+                                                 : GHOSTTY_CLIPBOARD_WRITE_RESULT_UNSUPPORTED);
+      reply.remember = false;
+      write->reply(write, &reply);
+    }
+  }
+
+  static void on_clipboard_read(GhosttyTerminal, void* userdata, const GhosttyClipboardRead* read) {
+    auto* self = static_cast<Impl*>(userdata);
+    if (read == nullptr) return;
+    std::vector<std::string> mimes;
+    std::vector<std::string> datas;
+    if (self->clipboard_read && read->mimes_len > 0) {
+      for (std::size_t i = 0; i < read->mimes_len; ++i) {
+        const GhosttyString& mime = read->mimes[i];
+        const std::string_view mime_view =
+            mime.ptr != nullptr
+                ? std::string_view(reinterpret_cast<const char*>(mime.ptr), mime.len)
+                : std::string_view{};
+        std::string data;
+        if (self->clipboard_read(mime_view, data)) {
+          mimes.emplace_back(mime_view);
+          datas.push_back(std::move(data));
+        }
+      }
+    }
+    std::vector<GhosttyClipboardContent> contents;
+    contents.reserve(mimes.size());
+    for (std::size_t i = 0; i < mimes.size(); ++i) {
+      GhosttyClipboardContent content{};
+      content.mime.ptr = reinterpret_cast<const std::uint8_t*>(mimes[i].data());
+      content.mime.len = mimes[i].size();
+      content.data.ptr = reinterpret_cast<const std::uint8_t*>(datas[i].data());
+      content.data.len = datas[i].size();
+      contents.push_back(content);
+    }
+    static constexpr char kTextMime[] = "text/plain";
+    GhosttyString available{};
+    available.ptr = reinterpret_cast<const std::uint8_t*>(kTextMime);
+    available.len = sizeof(kTextMime) - 1;
+    if (read->reply != nullptr) {
+      GhosttyClipboardReadReply reply = GHOSTTY_INIT_SIZED(GhosttyClipboardReadReply);
+      reply.result = GHOSTTY_CLIPBOARD_READ_RESULT_SUCCESS;
+      reply.contents = contents.empty() ? nullptr : contents.data();
+      reply.contents_len = contents.size();
+      reply.available = read->list ? &available : nullptr;
+      reply.available_len = read->list ? 1 : 0;
+      reply.remember = false;
+      read->reply(read, &reply);
     }
   }
 
@@ -518,6 +608,12 @@ Terminal::Terminal(std::uint16_t cols, std::uint16_t rows) : impl_(std::make_uni
   check(ghostty_terminal_set(impl_->handle, GHOSTTY_TERMINAL_OPT_COLOR_SCHEME,
                              reinterpret_cast<const void*>(&Impl::on_color_scheme)),
         "ghostty_terminal_set(color_scheme)");
+  check(ghostty_terminal_set(impl_->handle, GHOSTTY_TERMINAL_OPT_CLIPBOARD_WRITE,
+                             reinterpret_cast<const void*>(&Impl::on_clipboard_write)),
+        "ghostty_terminal_set(clipboard_write)");
+  check(ghostty_terminal_set(impl_->handle, GHOSTTY_TERMINAL_OPT_CLIPBOARD_READ,
+                             reinterpret_cast<const void*>(&Impl::on_clipboard_read)),
+        "ghostty_terminal_set(clipboard_read)");
 }
 
 Terminal::~Terminal() = default;
@@ -567,6 +663,120 @@ bool Terminal::alternate_screen_active() const {
   check(ghostty_terminal_get(impl_->handle, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen),
         "ghostty_terminal_get(active_screen)");
   return screen == GHOSTTY_TERMINAL_SCREEN_ALTERNATE;
+}
+
+void Terminal::set_clipboard_read_callback(ClipboardReadCallback callback) {
+  impl_->clipboard_read = std::move(callback);
+}
+
+void Terminal::set_clipboard_write_callback(ClipboardWriteCallback callback) {
+  impl_->clipboard_write = std::move(callback);
+}
+
+Terminal::PasteOutcome Terminal::paste(std::string_view text, bool allow_unsafe) {
+  struct ReaderContext {
+    std::string_view text;
+  } context{text};
+  const GhosttyMimeReader reader{
+      +[](void* userdata, GhosttyString, GhosttyWriter writer) -> bool {
+        const auto* ctx = static_cast<const ReaderContext*>(userdata);
+        if (ctx->text.empty()) return true;
+        return writer.write(writer.userdata,
+                            reinterpret_cast<const std::uint8_t*>(ctx->text.data()),
+                            ctx->text.size());
+      },
+      &context,
+  };
+  static constexpr char kTextMime[] = "text/plain";
+  GhosttyString mime{};
+  mime.ptr = reinterpret_cast<const std::uint8_t*>(kTextMime);
+  mime.len = sizeof(kTextMime) - 1;
+
+  GhosttyPaste paste = GHOSTTY_INIT_SIZED(GhosttyPaste);
+  paste.location = GHOSTTY_CLIPBOARD_LOCATION_STANDARD;
+  paste.source = GHOSTTY_PASTE_SOURCE_CLIPBOARD;
+  paste.mimes = &mime;
+  paste.mimes_len = 1;
+  paste.reader = reader;
+  paste.allow_unsafe = allow_unsafe;
+  bool pasted = false;
+  const GhosttyResult result = ghostty_terminal_paste(impl_->handle, &paste, &pasted);
+  if (result == GHOSTTY_SUCCESS) {
+    return pasted ? PasteOutcome::Pasted : PasteOutcome::Empty;
+  }
+  if (result == GHOSTTY_REJECTED) {
+    return PasteOutcome::UnsafeRejected;
+  }
+  return PasteOutcome::Error;
+}
+
+void Terminal::set_selection(int start_col, int start_row, int end_col, int end_row,
+                             bool rectangle) {
+  GhosttyPoint start{};
+  start.tag = GHOSTTY_POINT_TAG_VIEWPORT;
+  start.value.coordinate.x = static_cast<std::uint16_t>(std::max(0, start_col));
+  start.value.coordinate.y = static_cast<std::uint32_t>(std::max(0, start_row));
+  GhosttyPoint end{};
+  end.tag = GHOSTTY_POINT_TAG_VIEWPORT;
+  end.value.coordinate.x = static_cast<std::uint16_t>(std::max(0, end_col));
+  end.value.coordinate.y = static_cast<std::uint32_t>(std::max(0, end_row));
+
+  GhosttySelection selection{};
+  check(ghostty_terminal_grid_ref(impl_->handle, start, &selection.start),
+        "ghostty_terminal_grid_ref(selection start)");
+  check(ghostty_terminal_grid_ref(impl_->handle, end, &selection.end),
+        "ghostty_terminal_grid_ref(selection end)");
+  selection.rectangle = rectangle;
+  check(ghostty_terminal_set(impl_->handle, GHOSTTY_TERMINAL_OPT_SELECTION, &selection),
+        "ghostty_terminal_set(selection)");
+}
+
+void Terminal::clear_selection() {
+  check(ghostty_terminal_set(impl_->handle, GHOSTTY_TERMINAL_OPT_SELECTION, nullptr),
+        "ghostty_terminal_set(clear selection)");
+}
+
+bool Terminal::has_selection() const {
+  GhosttySelection selection{};
+  const GhosttyResult result =
+      ghostty_terminal_get(impl_->handle, GHOSTTY_TERMINAL_DATA_SELECTION, &selection);
+  if (result == GHOSTTY_NO_VALUE) return false;
+  check(result, "ghostty_terminal_get(selection)");
+  return true;
+}
+
+std::string Terminal::selection_text() const {
+  GhosttySelection selection{};
+  const GhosttyResult result =
+      ghostty_terminal_get(impl_->handle, GHOSTTY_TERMINAL_DATA_SELECTION, &selection);
+  if (result == GHOSTTY_NO_VALUE) return {};
+  check(result, "ghostty_terminal_get(selection)");
+
+  GhosttyFormatter formatter = nullptr;
+  check(ghostty_formatter_terminal_new(nullptr, &formatter, impl_->handle),
+        "ghostty_formatter_terminal_new");
+  struct Guard {
+    GhosttyFormatter formatter;
+    ~Guard() {
+      if (formatter != nullptr) ghostty_formatter_free(formatter);
+    }
+  } guard{formatter};
+  check(ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_SELECTION, &selection),
+        "ghostty_formatter_set(selection)");
+  const bool unwrap = true;
+  check(ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_UNWRAP, &unwrap),
+        "ghostty_formatter_set(unwrap)");
+
+  std::uint8_t* ptr = nullptr;
+  std::size_t len = 0;
+  check(ghostty_formatter_format_alloc(formatter, nullptr, &ptr, &len),
+        "ghostty_formatter_format_alloc");
+  std::string text;
+  if (ptr != nullptr) {
+    text.assign(reinterpret_cast<const char*>(ptr), len);
+    ghostty_free(nullptr, ptr, len);
+  }
+  return text;
 }
 
 void Terminal::set_default_cursor_style(CursorStyle style) {
