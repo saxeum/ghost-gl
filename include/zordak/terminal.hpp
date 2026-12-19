@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -142,6 +143,21 @@ class Terminal {
 
   /// Sets the cursor shape restored by DECSCUSR 0 (default cursor style).
   void set_default_cursor_style(CursorStyle style);
+
+  /// Callback for terminal responses written back to the PTY (DSR, DA, etc.).
+  void set_write_pty_callback(std::function<void(std::string_view)> callback);
+
+  /// Callback when the terminal receives BEL.
+  void set_bell_callback(std::function<void()> callback);
+
+  /// Callback when OSC 0/2 changes the title; receives the current title.
+  void set_title_changed_callback(std::function<void(std::string_view)> callback);
+
+  /// Callback for XTWINOPS size queries / mode 2048 reports. Return true and
+  /// fill the outputs to answer; false ignores the query.
+  using SizeCallback = std::function<bool(std::uint16_t& rows, std::uint16_t& cols,
+                                          std::uint32_t& cell_width, std::uint32_t& cell_height)>;
+  void set_size_callback(SizeCallback callback);
 
   [[nodiscard]] std::uint16_t cols() const;
   [[nodiscard]] std::uint16_t rows() const;

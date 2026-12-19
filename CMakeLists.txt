@@ -131,6 +131,13 @@ if(BUILD_TESTING)
   enable_warnings(zordak_pty_tests)
   add_test(NAME zordak_pty_tests COMMAND zordak_pty_tests)
   set_tests_properties(zordak_pty_tests PROPERTIES TIMEOUT 30)
+
+  add_executable(zordak_pty_app_tests tests/test_app_pty.cpp)
+  target_link_libraries(zordak_pty_app_tests PRIVATE zordak_app_lib)
+  enable_warnings(zordak_pty_app_tests)
+  add_test(NAME zordak_pty_app_tests COMMAND zordak_pty_app_tests)
+  set_tests_properties(zordak_pty_app_tests PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=offscreen"
+                                                       TIMEOUT 30)
 endif()
 
 install(TARGETS zordak RUNTIME DESTINATION bin)

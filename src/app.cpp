@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "gl.hpp"
+#include "pty.hpp"
 
 namespace zordak {
 namespace {
@@ -299,6 +300,8 @@ App::~App() { shutdown(); }
 
 bool App::init(const AppOptions& options, std::string& error) {
   log_events_ = options.log_events;
+  spawn_pty_ = options.spawn_pty;
+  pty_command_ = options.command;
 
   // sdl2-compat on Wayland defaults to scale-to-display compatibility mode,
   // which sizes windows in physical pixels and lets them jump between outputs
@@ -420,10 +423,15 @@ void App::shutdown() {
   program_ = 0;
   gl_loaded_ = false;
 
+  pty_.reset();
   terminal_.reset();
   render_state_.reset();
   frame_ = TerminalFrame{};
   vertices_.clear();
+  pty_eof_ = false;
+  child_result_ = Pty::ChildResult{};
+  title_.clear();
+  bell_count_ = 0;
 
   if (context_ != nullptr) {
     SDL_GL_DeleteContext(context_);
@@ -455,6 +463,55 @@ bool App::load_font(int font_px, std::string& error) {
   return true;
 }
 
+void App::install_terminal_callbacks() {
+  terminal_->set_write_pty_callback([this](std::string_view data) {
+    if (!pty_ || !pty_->open()) {
+      return;
+    }
+    std::string write_error;
+    if (!pty_->write(data, write_error) && log_events_) {
+      std::fprintf(stderr, "zordak: pty write failed: %s\n", write_error.c_str());
+      std::fflush(stderr);
+    }
+  });
+  terminal_->set_bell_callback([this]() {
+    ++bell_count_;
+    if (log_events_) {
+      std::fprintf(stderr, "[bell]\n");
+      std::fflush(stderr);
+    }
+  });
+  terminal_->set_title_changed_callback([this](std::string_view title) {
+    title_.assign(title);
+    const std::string window_title = title_.empty() ? std::string("zordak") : title_;
+    if (window_ != nullptr) {
+      SDL_SetWindowTitle(window_, window_title.c_str());
+    }
+    if (log_events_) {
+      std::fprintf(stderr, "[title] %s\n", title_.c_str());
+      std::fflush(stderr);
+    }
+  });
+  terminal_->set_size_callback([this](std::uint16_t& rows, std::uint16_t& cols,
+                                      std::uint32_t& cell_width, std::uint32_t& cell_height) {
+    rows = static_cast<std::uint16_t>(rows_);
+    cols = static_cast<std::uint16_t>(cols_);
+    cell_width = static_cast<std::uint32_t>(cell_w_);
+    cell_height = static_cast<std::uint32_t>(cell_h_);
+    return true;
+  });
+}
+
+void App::refresh_frame() {
+  render_state_->update(*terminal_);
+  frame_ = TerminalFrame::from_snapshot(render_state_->snapshot());
+  cursor_col_ = frame_.cursor.viewport_has_value ? static_cast<int>(frame_.cursor.x) : -1;
+  cursor_row_ = frame_.cursor.viewport_has_value ? static_cast<int>(frame_.cursor.y) : -1;
+  build_vertices();
+  upload_vertices();
+  grid_dirty_ = false;
+}
+
 bool App::sync_grid(int font_px, int drawable_width, int drawable_height, std::string& error) {
   if (font_px != font_px_) {
     if (!load_font(font_px, error)) {
@@ -465,35 +522,61 @@ bool App::sync_grid(int font_px, int drawable_width, int drawable_height, std::s
   const int new_rows = std::max(1, drawable_height / std::max(1, font_.line_height));
   const int new_cell_w = font_.cell_width;
   const int new_cell_h = font_.line_height;
+  const auto ucols = static_cast<std::uint16_t>(new_cols);
+  const auto urows = static_cast<std::uint16_t>(new_rows);
+  const auto pixel_width =
+      static_cast<std::uint32_t>(new_cols) * static_cast<std::uint32_t>(new_cell_w);
+  const auto pixel_height =
+      static_cast<std::uint32_t>(new_rows) * static_cast<std::uint32_t>(new_cell_h);
 
-  if (!terminal_) {
-    terminal_ = std::make_unique<Terminal>(static_cast<std::uint16_t>(new_cols),
-                                           static_cast<std::uint16_t>(new_rows));
+  const bool first = !terminal_;
+  if (first) {
+    cols_ = new_cols;
+    rows_ = new_rows;
+    cell_w_ = new_cell_w;
+    cell_h_ = new_cell_h;
+    terminal_ = std::make_unique<Terminal>(ucols, urows);
     render_state_ = std::make_unique<RenderState>();
-    terminal_->resize(static_cast<std::uint16_t>(new_cols), static_cast<std::uint16_t>(new_rows),
-                      static_cast<std::uint32_t>(new_cell_w),
+    install_terminal_callbacks();
+    terminal_->resize(ucols, urows, static_cast<std::uint32_t>(new_cell_w),
                       static_cast<std::uint32_t>(new_cell_h));
-    terminal_->vt_write(kTerminalSample);
+    if (spawn_pty_) {
+      pty_ = std::make_unique<Pty>();
+      Pty::Options options;
+      options.argv = pty_command_;
+      options.cols = ucols;
+      options.rows = urows;
+      options.pixel_width = pixel_width;
+      options.pixel_height = pixel_height;
+      if (!pty_->spawn(options, error)) {
+        return false;
+      }
+    } else {
+      terminal_->vt_write(kTerminalSample);
+    }
   } else if (new_cols != cols_ || new_rows != rows_ || new_cell_w != cell_w_ ||
              new_cell_h != cell_h_) {
-    terminal_->resize(static_cast<std::uint16_t>(new_cols), static_cast<std::uint16_t>(new_rows),
-                      static_cast<std::uint32_t>(new_cell_w),
+    cols_ = new_cols;
+    rows_ = new_rows;
+    cell_w_ = new_cell_w;
+    cell_h_ = new_cell_h;
+    terminal_->resize(ucols, urows, static_cast<std::uint32_t>(new_cell_w),
                       static_cast<std::uint32_t>(new_cell_h));
+    if (pty_ && pty_->open()) {
+      std::string resize_error;
+      if (!pty_->resize(ucols, urows, pixel_width, pixel_height, &resize_error) && log_events_) {
+        std::fprintf(stderr, "zordak: pty resize failed: %s\n", resize_error.c_str());
+        std::fflush(stderr);
+      }
+    }
+  } else {
+    cols_ = new_cols;
+    rows_ = new_rows;
+    cell_w_ = new_cell_w;
+    cell_h_ = new_cell_h;
   }
 
-  cols_ = new_cols;
-  rows_ = new_rows;
-  cell_w_ = new_cell_w;
-  cell_h_ = new_cell_h;
-
-  render_state_->update(*terminal_);
-  frame_ = TerminalFrame::from_snapshot(render_state_->snapshot());
-  cursor_col_ = frame_.cursor.viewport_has_value ? static_cast<int>(frame_.cursor.x) : -1;
-  cursor_row_ = frame_.cursor.viewport_has_value ? static_cast<int>(frame_.cursor.y) : -1;
-
-  build_vertices();
-  upload_vertices();
-  grid_dirty_ = false;
+  refresh_frame();
   return true;
 }
 
@@ -653,16 +736,50 @@ bool App::update(std::string& error) {
     return true;
   }
   const int font_px = effective_pixel_size(kTerminalFontPx, window_scale(window_));
-  if (terminal_ && !grid_dirty_ && font_px == font_px_ && drawable_width == last_drawable_width_ &&
-      drawable_height == last_drawable_height_) {
-    return true;
+  const bool grid_changed = !terminal_ || font_px != font_px_ ||
+                            drawable_width != last_drawable_width_ ||
+                            drawable_height != last_drawable_height_;
+  if (grid_changed) {
+    if (!sync_grid(font_px, drawable_width, drawable_height, error)) {
+      return false;
+    }
+    last_drawable_width_ = drawable_width;
+    last_drawable_height_ = drawable_height;
   }
-  if (!sync_grid(font_px, drawable_width, drawable_height, error)) {
-    return false;
+  if (grid_dirty_ && terminal_ && render_state_) {
+    refresh_frame();
   }
-  last_drawable_width_ = drawable_width;
-  last_drawable_height_ = drawable_height;
+
+  if (pty_) {
+    std::string chunk;
+    const Pty::ReadStatus status = pty_->drain(chunk, error);
+    if (status == Pty::ReadStatus::Error) {
+      return false;
+    }
+    if (!chunk.empty()) {
+      terminal_->vt_write(chunk);
+      grid_dirty_ = true;
+    }
+    if (status == Pty::ReadStatus::Eof) {
+      pty_eof_ = true;
+    }
+    const Pty::ChildResult result = pty_->poll_child();
+    if (result.status != Pty::ChildStatus::Running) {
+      child_result_ = result;
+    }
+    if (grid_dirty_) {
+      refresh_frame();
+    }
+  }
   return true;
+}
+
+std::string App::terminal_text() const {
+  return terminal_ ? terminal_->plain_text() : std::string{};
+}
+
+bool App::should_close() const {
+  return pty_ != nullptr && pty_eof_ && child_result_.status != Pty::ChildStatus::Running;
 }
 
 void App::draw() {
