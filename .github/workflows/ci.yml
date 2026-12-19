@@ -7,26 +7,30 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/saxeum/zordak-ci:zig-0.17.0-ghostty-1.1.0
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     strategy:
       matrix:
         compiler: [g++, clang++]
         build_type: [Debug, Release]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libsdl2-dev libgl1-mesa-dev libfreetype-dev libpng-dev pkg-config
+      - name: Check baked libghostty-vt matches CMakeLists.txt pin
+        run: grep -q "$(cat /opt/ghostty.sha256)" CMakeLists.txt
       - name: Configure
         run: >
-          cmake -S . -B build
+          cmake -S . -B build -G Ninja
           -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
           -DCMAKE_CXX_COMPILER=${{ matrix.compiler }}
-          -DGHOST_GL_WARNINGS_AS_ERRORS=ON
+          -DZORDAK_WARNINGS_AS_ERRORS=ON
       - name: Build
         run: cmake --build build --parallel
       - name: Test

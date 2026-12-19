@@ -2,7 +2,7 @@
 
 #include <string_view>
 
-namespace ghost_gl {
+namespace zordak {
 
 inline constexpr std::string_view kSpecimenText =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZ\n"
@@ -16,4 +16,4 @@ inline constexpr std::string_view kSpecimenText =
     "  return 0;\n"
     "}\n";
 
-}  // namespace ghost_gl
+}  // namespace zordak

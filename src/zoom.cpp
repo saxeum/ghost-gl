@@ -1,9 +1,9 @@
-#include "ghost_gl/zoom.hpp"
+#include "zordak/zoom.hpp"
 
 #include <algorithm>
 #include <ranges>
 
-namespace ghost_gl {
+namespace zordak {
 namespace {
 
 float clamp_axis(float pan, int viewport, int content) {
@@ -70,4 +70,4 @@ void preserve_center(int old_viewport_width, int old_viewport_height, int new_vi
           static_cast<float>(new_viewport_height) / 2.0f;
 }
 
-}  // namespace ghost_gl
+}  // namespace zordak

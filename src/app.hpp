@@ -6,10 +6,10 @@
 #include <string>
 #include <vector>
 
-#include "ghost_gl/text.hpp"
-#include "ghost_gl/zoom.hpp"
+#include "zordak/text.hpp"
+#include "zordak/zoom.hpp"
 
-namespace ghost_gl {
+namespace zordak {
 
 struct AppOptions {
   int window_width = 1200;
@@ -84,4 +84,4 @@ class App {
   int last_drawable_height_ = 0;
 };
 
-}  // namespace ghost_gl
+}  // namespace zordak

@@ -1,6 +1,6 @@
-#include "ghost_gl/specimen.hpp"
-#include "ghost_gl/text.hpp"
 #include "png_write.hpp"
+#include "zordak/specimen.hpp"
+#include "zordak/text.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -13,7 +13,7 @@
 
 namespace {
 
-void render_specimen(const ghost_gl::Mesh& mesh, std::vector<std::uint8_t>& rgb) {
+void render_specimen(const zordak::Mesh& mesh, std::vector<std::uint8_t>& rgb) {
   const int width = mesh.width;
   const int height = mesh.height;
   const auto pixel_count = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
@@ -24,11 +24,11 @@ void render_specimen(const ghost_gl::Mesh& mesh, std::vector<std::uint8_t>& rgb)
     rgb[i * 3 + 2] = 28;
   }
 
-  const ghost_gl::Atlas& atlas = mesh.atlas;
+  const zordak::Atlas& atlas = mesh.atlas;
   for (std::size_t i = 0; i + 5 < mesh.vertices.size(); i += 6) {
-    const ghost_gl::Vertex& top_left = mesh.vertices[i];
-    const ghost_gl::Vertex& top_right = mesh.vertices[i + 1];
-    const ghost_gl::Vertex& bottom_right = mesh.vertices[i + 2];
+    const zordak::Vertex& top_left = mesh.vertices[i];
+    const zordak::Vertex& top_right = mesh.vertices[i + 1];
+    const zordak::Vertex& bottom_right = mesh.vertices[i + 2];
 
     const int x0 = static_cast<int>(std::lround(top_left.x));
     const int y0 = static_cast<int>(std::lround(top_left.y));
@@ -101,10 +101,10 @@ int main(int argc, char** argv) {
   }
   const std::string output_path = argv[3];
 
-  ghost_gl::Mesh mesh;
+  zordak::Mesh mesh;
   std::string error;
   const int margin = pixel_size;
-  if (!ghost_gl::build_text(font_path, ghost_gl::kSpecimenText, pixel_size, margin, mesh, error)) {
+  if (!zordak::build_text(font_path, zordak::kSpecimenText, pixel_size, margin, mesh, error)) {
     std::fprintf(stderr, "specimen build failed: %s\n", error.c_str());
     return 1;
   }

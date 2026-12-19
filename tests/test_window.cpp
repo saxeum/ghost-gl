@@ -117,7 +117,7 @@ void push_ctrl_zero() {
   push_key(SDLK_LCTRL, SDL_SCANCODE_LCTRL, KMOD_LCTRL, false);
 }
 
-bool render_frame(ghost_gl::App& app, bool watch, const char* label, std::vector<std::uint8_t>& rgb,
+bool render_frame(zordak::App& app, bool watch, const char* label, std::vector<std::uint8_t>& rgb,
                   int& width, int& height, std::string& error) {
   SDL_Event event;
   while (SDL_PollEvent(&event) != 0) {
@@ -169,13 +169,13 @@ int main(int argc, char** argv) {
       watch_delay_ms = value;
     } else {
       std::fprintf(stderr, "usage: %s [--watch] [--delay-ms N]\n",
-                   argc > 0 ? argv[0] : "ghost_gl_event_tests");
+                   argc > 0 ? argv[0] : "zordak_event_tests");
       return 1;
     }
   }
 
-  ghost_gl::App app;
-  ghost_gl::AppOptions options;
+  zordak::App app;
+  zordak::AppOptions options;
   options.window_width = 1200;
   options.window_height = 800;
   options.log_events = false;

@@ -5,7 +5,7 @@
 #include <string>
 
 // The OpenGL 3.3 functions this program uses, loaded at runtime through SDL.
-namespace ghost_gl::gl {
+namespace zordak::gl {
 
 // GL 1.1 entry points have no PFN typedef in glext.h; derive them from the
 // function declarations in GL/gl.h.
@@ -74,4 +74,4 @@ extern ReadPixelsProc ReadPixels;
 
 bool load(std::string& error);
 
-}  // namespace ghost_gl::gl
+}  // namespace zordak::gl

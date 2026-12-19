@@ -1,0 +1,288 @@
+#include "zordak/terminal.hpp"
+
+#include <ghostty/vt.h>
+
+#include <stdexcept>
+#include <utility>
+
+namespace zordak {
+namespace {
+
+void check(GhosttyResult result, const char* what) {
+  if (result != GHOSTTY_SUCCESS) {
+    throw std::runtime_error(std::string(what) + " failed: " + std::to_string(result));
+  }
+}
+
+Color to_color(GhosttyColorRgb rgb) { return Color{rgb.r, rgb.g, rgb.b}; }
+
+StyleColor to_style_color(GhosttyStyleColor color) {
+  StyleColor out;
+  switch (color.tag) {
+    case GHOSTTY_STYLE_COLOR_PALETTE:
+      out.source = ColorSource::Palette;
+      out.palette = color.value.palette;
+      break;
+    case GHOSTTY_STYLE_COLOR_RGB:
+      out.source = ColorSource::Rgb;
+      out.rgb = to_color(color.value.rgb);
+      break;
+    case GHOSTTY_STYLE_COLOR_NONE:
+    default:
+      out.source = ColorSource::None;
+      break;
+  }
+  return out;
+}
+
+UnderlineStyle to_underline(int underline) {
+  switch (underline) {
+    case GHOSTTY_SGR_UNDERLINE_SINGLE:
+      return UnderlineStyle::Single;
+    case GHOSTTY_SGR_UNDERLINE_DOUBLE:
+      return UnderlineStyle::Double;
+    case GHOSTTY_SGR_UNDERLINE_CURLY:
+      return UnderlineStyle::Curly;
+    case GHOSTTY_SGR_UNDERLINE_DOTTED:
+      return UnderlineStyle::Dotted;
+    case GHOSTTY_SGR_UNDERLINE_DASHED:
+      return UnderlineStyle::Dashed;
+    case GHOSTTY_SGR_UNDERLINE_NONE:
+    default:
+      return UnderlineStyle::None;
+  }
+}
+
+Style to_style(GhosttyStyle style) {
+  Style out;
+  out.fg = to_style_color(style.fg_color);
+  out.bg = to_style_color(style.bg_color);
+  out.underline_color = to_style_color(style.underline_color);
+  out.bold = (style.flags & GHOSTTY_STYLE_FLAG_BOLD) != 0;
+  out.italic = (style.flags & GHOSTTY_STYLE_FLAG_ITALIC) != 0;
+  out.faint = (style.flags & GHOSTTY_STYLE_FLAG_FAINT) != 0;
+  out.blink = (style.flags & GHOSTTY_STYLE_FLAG_BLINK) != 0;
+  out.inverse = (style.flags & GHOSTTY_STYLE_FLAG_INVERSE) != 0;
+  out.invisible = (style.flags & GHOSTTY_STYLE_FLAG_INVISIBLE) != 0;
+  out.strikethrough = (style.flags & GHOSTTY_STYLE_FLAG_STRIKETHROUGH) != 0;
+  out.overline = (style.flags & GHOSTTY_STYLE_FLAG_OVERLINE) != 0;
+  out.underline = to_underline(GHOSTTY_STYLE_UNDERLINE(style));
+  return out;
+}
+
+CursorStyle to_cursor_style(GhosttyCursorStyle style) {
+  switch (style) {
+    case GHOSTTY_CURSOR_STYLE_BAR:
+      return CursorStyle::Bar;
+    case GHOSTTY_CURSOR_STYLE_UNDERLINE:
+      return CursorStyle::Underline;
+    case GHOSTTY_CURSOR_STYLE_BLOCK_HOLLOW:
+      return CursorStyle::HollowBlock;
+    case GHOSTTY_CURSOR_STYLE_BLOCK:
+    default:
+      return CursorStyle::Block;
+  }
+}
+
+std::string cell_text(GhosttyRenderStateRowCells cells) {
+  GhosttyBuffer buf{};
+  GhosttyResult result = ghostty_render_state_row_cells_get(
+      cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_UTF8, &buf);
+  if (result == GHOSTTY_SUCCESS && buf.len == 0) return {};
+  if (result != GHOSTTY_OUT_OF_SPACE) {
+    throw std::runtime_error("reading cell graphemes failed: " + std::to_string(result));
+  }
+  std::string text(buf.len, '\0');
+  GhosttyBuffer out{reinterpret_cast<std::uint8_t*>(text.data()), text.size(), 0};
+  check(ghostty_render_state_row_cells_get(
+            cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_UTF8, &out),
+        "reading cell graphemes");
+  text.resize(out.len);
+  return text;
+}
+
+}  // namespace
+
+struct Terminal::Impl {
+  GhosttyTerminal handle = nullptr;
+
+  ~Impl() {
+    if (handle != nullptr) ghostty_terminal_free(handle);
+  }
+};
+
+Terminal::Terminal(std::uint16_t cols, std::uint16_t rows) : impl_(std::make_unique<Impl>()) {
+  check(ghostty_terminal_new(nullptr, &impl_->handle, cols, rows), "ghostty_terminal_new");
+}
+
+Terminal::~Terminal() = default;
+Terminal::Terminal(Terminal&&) noexcept = default;
+Terminal& Terminal::operator=(Terminal&&) noexcept = default;
+
+void Terminal::vt_write(std::string_view bytes) {
+  if (bytes.empty()) return;
+  ghostty_terminal_vt_write(impl_->handle, reinterpret_cast<const std::uint8_t*>(bytes.data()),
+                            bytes.size());
+}
+
+void Terminal::resize(std::uint16_t cols, std::uint16_t rows, std::uint32_t cell_width_px,
+                      std::uint32_t cell_height_px) {
+  check(ghostty_terminal_resize(impl_->handle, cols, rows, cell_width_px, cell_height_px),
+        "ghostty_terminal_resize");
+}
+
+void Terminal::reset() { ghostty_terminal_reset(impl_->handle); }
+
+std::uint16_t Terminal::cols() const {
+  std::uint16_t value = 0;
+  check(ghostty_terminal_get(impl_->handle, GHOSTTY_TERMINAL_DATA_COLS, &value),
+        "ghostty_terminal_get(cols)");
+  return value;
+}
+
+std::uint16_t Terminal::rows() const {
+  std::uint16_t value = 0;
+  check(ghostty_terminal_get(impl_->handle, GHOSTTY_TERMINAL_DATA_ROWS, &value),
+        "ghostty_terminal_get(rows)");
+  return value;
+}
+
+std::size_t Terminal::scrollback_rows() const {
+  std::size_t value = 0;
+  check(ghostty_terminal_get(impl_->handle, GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS, &value),
+        "ghostty_terminal_get(scrollback_rows)");
+  return value;
+}
+
+std::string Terminal::plain_text() const {
+  GhosttyFormatter formatter = nullptr;
+  check(ghostty_formatter_terminal_new(nullptr, &formatter, impl_->handle),
+        "ghostty_formatter_terminal_new");
+  std::uint8_t* ptr = nullptr;
+  std::size_t len = 0;
+  const GhosttyResult result = ghostty_formatter_format_alloc(formatter, nullptr, &ptr, &len);
+  ghostty_formatter_free(formatter);
+  check(result, "ghostty_formatter_format_alloc");
+  std::string text;
+  if (ptr != nullptr) {
+    text.assign(reinterpret_cast<const char*>(ptr), len);
+    ghostty_free(nullptr, ptr, len);
+  }
+  return text;
+}
+
+struct RenderState::Impl {
+  GhosttyRenderState state = nullptr;
+  GhosttyRenderStateRowIterator rows = nullptr;
+  GhosttyRenderStateRowCells cells = nullptr;
+
+  ~Impl() {
+    if (cells != nullptr) ghostty_render_state_row_cells_free(cells);
+    if (rows != nullptr) ghostty_render_state_row_iterator_free(rows);
+    if (state != nullptr) ghostty_render_state_free(state);
+  }
+};
+
+RenderState::RenderState() : impl_(std::make_unique<Impl>()) {
+  check(ghostty_render_state_new(nullptr, &impl_->state), "ghostty_render_state_new");
+  check(ghostty_render_state_row_iterator_new(nullptr, &impl_->rows),
+        "ghostty_render_state_row_iterator_new");
+  check(ghostty_render_state_row_cells_new(nullptr, &impl_->cells),
+        "ghostty_render_state_row_cells_new");
+}
+
+RenderState::~RenderState() = default;
+RenderState::RenderState(RenderState&&) noexcept = default;
+RenderState& RenderState::operator=(RenderState&&) noexcept = default;
+
+void RenderState::update(const Terminal& terminal) {
+  check(ghostty_render_state_update(impl_->state, terminal.impl_->handle),
+        "ghostty_render_state_update");
+}
+
+RenderSnapshot RenderState::snapshot() const {
+  RenderSnapshot snapshot;
+  check(ghostty_render_state_get(impl_->state, GHOSTTY_RENDER_STATE_DATA_COLS, &snapshot.cols),
+        "render_state_get(cols)");
+  check(ghostty_render_state_get(impl_->state, GHOSTTY_RENDER_STATE_DATA_ROWS, &snapshot.rows),
+        "render_state_get(rows)");
+
+  GhosttyRenderStateDirty dirty = GHOSTTY_RENDER_STATE_DIRTY_FALSE;
+  check(ghostty_render_state_get(impl_->state, GHOSTTY_RENDER_STATE_DATA_DIRTY, &dirty),
+        "render_state_get(dirty)");
+  switch (dirty) {
+    case GHOSTTY_RENDER_STATE_DIRTY_PARTIAL:
+      snapshot.dirty = RenderDirty::Partial;
+      break;
+    case GHOSTTY_RENDER_STATE_DIRTY_FULL:
+      snapshot.dirty = RenderDirty::Full;
+      break;
+    case GHOSTTY_RENDER_STATE_DIRTY_FALSE:
+    default:
+      snapshot.dirty = RenderDirty::Clean;
+      break;
+  }
+
+  GhosttyRenderStateColors colors = GHOSTTY_INIT_SIZED(GhosttyRenderStateColors);
+  check(ghostty_render_state_get(impl_->state, GHOSTTY_RENDER_STATE_DATA_COLORS, &colors),
+        "render_state_get(colors)");
+  snapshot.colors.background = to_color(colors.background);
+  snapshot.colors.foreground = to_color(colors.foreground);
+  if (colors.cursor_has_value) snapshot.colors.cursor = to_color(colors.cursor);
+  for (std::size_t i = 0; i < snapshot.colors.palette.size(); ++i) {
+    snapshot.colors.palette[i] = to_color(colors.palette[i]);
+  }
+
+  GhosttyRenderStateCursor cursor = GHOSTTY_INIT_SIZED(GhosttyRenderStateCursor);
+  check(ghostty_render_state_get(impl_->state, GHOSTTY_RENDER_STATE_DATA_CURSOR, &cursor),
+        "render_state_get(cursor)");
+  snapshot.cursor.viewport_has_value = cursor.viewport_has_value;
+  if (cursor.viewport_has_value) {
+    snapshot.cursor.x = cursor.viewport_x;
+    snapshot.cursor.y = cursor.viewport_y;
+    snapshot.cursor.wide_tail = cursor.wide_tail;
+  }
+  snapshot.cursor.visible = cursor.visible;
+  snapshot.cursor.blinking = cursor.blinking;
+  snapshot.cursor.password_input = cursor.password_input;
+  snapshot.cursor.style = to_cursor_style(cursor.visual_style);
+
+  check(
+      ghostty_render_state_get(impl_->state, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &impl_->rows),
+      "render_state_get(row_iterator)");
+
+  while (ghostty_render_state_row_iterator_next(impl_->rows)) {
+    Row row;
+    bool row_dirty = false;
+    check(ghostty_render_state_row_get(impl_->rows, GHOSTTY_RENDER_STATE_ROW_DATA_VIEWPORT_Y,
+                                       &row.viewport_y),
+          "render_state_row_get(viewport_y)");
+    check(
+        ghostty_render_state_row_get(impl_->rows, GHOSTTY_RENDER_STATE_ROW_DATA_DIRTY, &row_dirty),
+        "render_state_row_get(dirty)");
+    row.dirty = row_dirty;
+    check(ghostty_render_state_row_get(impl_->rows, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS,
+                                       &impl_->cells),
+          "render_state_row_get(cells)");
+    while (ghostty_render_state_row_cells_next(impl_->cells)) {
+      Cell cell;
+      GhosttyStyle style{};
+      check(ghostty_render_state_row_cells_get(impl_->cells,
+                                               GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, &style),
+            "render_state_row_cells_get(style)");
+      cell.style = to_style(style);
+      bool selected = false;
+      check(ghostty_render_state_row_cells_get(
+                impl_->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_SELECTED, &selected),
+            "render_state_row_cells_get(selected)");
+      cell.selected = selected;
+      cell.graphemes = cell_text(impl_->cells);
+      row.cells.push_back(std::move(cell));
+    }
+    snapshot.grid.push_back(std::move(row));
+  }
+
+  return snapshot;
+}
+
+}  // namespace zordak

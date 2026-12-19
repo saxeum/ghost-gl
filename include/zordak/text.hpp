@@ -5,7 +5,7 @@
 #include <string_view>
 #include <vector>
 
-namespace ghost_gl {
+namespace zordak {
 
 /// A vertex in window pixels (origin top-left, y down) plus a texture coordinate.
 struct Vertex {
@@ -37,4 +37,4 @@ struct Mesh {
 [[nodiscard]] bool build_text(const std::string& font_path, std::string_view message,
                               int pixel_size, int margin, Mesh& mesh, std::string& error);
 
-}  // namespace ghost_gl
+}  // namespace zordak

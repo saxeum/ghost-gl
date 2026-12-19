@@ -1,5 +1,5 @@
-#include "ghost_gl/text.hpp"
 #include "png_write.hpp"
+#include "zordak/text.hpp"
 
 #include <charconv>
 #include <cstdint>
@@ -11,7 +11,7 @@
 
 namespace {
 
-bool write_atlas_png(const ghost_gl::Atlas& atlas, const std::string& path, std::string& error) {
+bool write_atlas_png(const zordak::Atlas& atlas, const std::string& path, std::string& error) {
   if (atlas.width <= 0 || atlas.height <= 0 ||
       atlas.pixels.size() !=
           static_cast<std::size_t>(atlas.width) * static_cast<std::size_t>(atlas.height)) {
@@ -52,9 +52,9 @@ int main(int argc, char** argv) {
   }
   const std::string output_path = argv[3];
 
-  ghost_gl::Mesh mesh;
+  zordak::Mesh mesh;
   std::string error;
-  if (!ghost_gl::build_text(font_path, "A", pixel_size, 0, mesh, error)) {
+  if (!zordak::build_text(font_path, "A", pixel_size, 0, mesh, error)) {
     std::fprintf(stderr, "atlas build failed: %s\n", error.c_str());
     return 1;
   }
