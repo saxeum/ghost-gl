@@ -18,4 +18,10 @@ namespace zordak {
 [[nodiscard]] bool is_printable_key(Key key);
 [[nodiscard]] bool has_text_modifier(const KeyMods& mods);
 
+/// Maps SDL modifier flags to flat modifier state.
+[[nodiscard]] KeyMods map_sdl_mods(Uint16 mod, SDL_Scancode scancode = SDL_SCANCODE_UNKNOWN);
+
+/// Maps an SDL mouse button number to the terminal mouse button.
+[[nodiscard]] MouseButton map_sdl_mouse_button(Uint8 button);
+
 }  // namespace zordak

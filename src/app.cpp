@@ -399,6 +399,7 @@ bool App::init(const AppOptions& options, std::string& error) {
 
   gl::Enable(GL_BLEND);
   gl::BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  mouse_encoder_.set_track_last_cell(true);
 
   if (!update(error)) {
     shutdown();
@@ -437,6 +438,7 @@ void App::shutdown() {
   child_result_ = Pty::ChildResult{};
   title_.clear();
   bell_count_ = 0;
+  any_mouse_button_pressed_ = false;
 
   if (context_ != nullptr) {
     SDL_GL_DeleteContext(context_);
@@ -495,6 +497,35 @@ void App::send_key_event(const KeyEvent& event) {
       std::fprintf(stderr, " %02x", static_cast<unsigned char>(ch));
     }
     std::fprintf(stderr, "\n");
+    std::fflush(stderr);
+  }
+  write_to_pty(bytes);
+}
+
+void App::send_mouse_event(MouseAction action, MouseButton button, float x, float y) {
+  if (!terminal_ || !pty_ || !pty_->open() || !terminal_->mouse_tracking_enabled()) {
+    return;
+  }
+  int drawable_width = 0;
+  int drawable_height = 0;
+  SDL_GL_GetDrawableSize(window_, &drawable_width, &drawable_height);
+  mouse_encoder_.sync_from_terminal(*terminal_);
+  mouse_encoder_.set_size(static_cast<std::uint32_t>(drawable_width),
+                          static_cast<std::uint32_t>(drawable_height),
+                          static_cast<std::uint32_t>(cell_w_), static_cast<std::uint32_t>(cell_h_));
+  mouse_encoder_.set_any_button_pressed(any_mouse_button_pressed_);
+  MouseEvent event;
+  event.action = action;
+  event.button = button;
+  event.mods = map_sdl_mods(SDL_GetModState());
+  event.x = x;
+  event.y = y;
+  const std::string bytes = mouse_encoder_.encode(event);
+  if (bytes.empty()) {
+    return;
+  }
+  if (log_events_) {
+    std::fprintf(stderr, "[mouse] send %zu byte(s)\n", bytes.size());
     std::fflush(stderr);
   }
   write_to_pty(bytes);
@@ -604,6 +635,9 @@ bool App::sync_grid(int font_px, int drawable_width, int drawable_height, std::s
     cell_h_ = new_cell_h;
   }
 
+  mouse_encoder_.set_size(static_cast<std::uint32_t>(drawable_width),
+                          static_cast<std::uint32_t>(drawable_height),
+                          static_cast<std::uint32_t>(cell_w_), static_cast<std::uint32_t>(cell_h_));
   refresh_frame();
   if (log_events_) {
     std::fprintf(stderr, "[resize] grid=%dx%d cell=%dx%d drawable=%dx%d\n", cols_, rows_, cell_w_,
@@ -752,6 +786,79 @@ bool App::handle_event(const SDL_Event& event) {
     send_key_event(key_event);
     return true;
   }
+  const float scale = window_ ? window_scale(window_) : 1.0f;
+  if (event.type == SDL_MOUSEMOTION) {
+    const float x = static_cast<float>(event.motion.x) * scale;
+    const float y = static_cast<float>(event.motion.y) * scale;
+    send_mouse_event(MouseAction::Motion, MouseButton::None, x, y);
+    return true;
+  }
+  if (event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP) {
+    const MouseButton button = map_sdl_mouse_button(event.button.button);
+    if (button == MouseButton::None) {
+      return true;
+    }
+    const bool press = event.type == SDL_MOUSEBUTTONDOWN;
+    any_mouse_button_pressed_ = press;
+    const float x = static_cast<float>(event.button.x) * scale;
+    const float y = static_cast<float>(event.button.y) * scale;
+    send_mouse_event(press ? MouseAction::Press : MouseAction::Release, button, x, y);
+    return true;
+  }
+  if (event.type == SDL_MOUSEWHEEL) {
+    int wheel_x = event.wheel.x;
+    int wheel_y = event.wheel.y;
+    if (wheel_x == 0) {
+      wheel_x = static_cast<int>(std::lround(event.wheel.preciseX));
+    }
+    if (wheel_y == 0) {
+      wheel_y = static_cast<int>(std::lround(event.wheel.preciseY));
+    }
+    if (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) {
+      wheel_x = -wheel_x;
+      wheel_y = -wheel_y;
+    }
+    const float x = static_cast<float>(event.wheel.mouseX) * scale;
+    const float y = static_cast<float>(event.wheel.mouseY) * scale;
+    if (terminal_ && terminal_->mouse_tracking_enabled()) {
+      const MouseButton vertical = wheel_y > 0 ? MouseButton::Four : MouseButton::Five;
+      for (int i = 0; i < std::abs(wheel_y); ++i) {
+        send_mouse_event(MouseAction::Press, vertical, x, y);
+      }
+      const MouseButton horizontal = wheel_x > 0 ? MouseButton::Six : MouseButton::Seven;
+      for (int i = 0; i < std::abs(wheel_x); ++i) {
+        send_mouse_event(MouseAction::Press, horizontal, x, y);
+      }
+      return true;
+    }
+    if (terminal_ && wheel_y != 0) {
+      if (terminal_->alternate_screen_active() && terminal_->mode_enabled(1007, false)) {
+        // Alternate scroll mode: send cursor keys to the alternate-screen app.
+        const Key key = wheel_y > 0 ? Key::ArrowUp : Key::ArrowDown;
+        for (int i = 0; i < std::abs(wheel_y); ++i) {
+          KeyEvent key_event;
+          key_event.key = key;
+          key_event.action = KeyAction::Press;
+          send_key_event(key_event);
+        }
+      } else {
+        constexpr int kScrollLinesPerNotch = 3;
+        terminal_->scroll_viewport_delta(static_cast<std::intptr_t>(-wheel_y) *
+                                         kScrollLinesPerNotch);
+        grid_dirty_ = true;
+      }
+    }
+    return true;
+  }
+  if (event.type == SDL_WINDOWEVENT) {
+    const bool gained = event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED;
+    const bool lost = event.window.event == SDL_WINDOWEVENT_FOCUS_LOST;
+    if ((gained || lost) && terminal_ && pty_ && pty_->open() &&
+        terminal_->mode_enabled(1004, false)) {
+      write_to_pty(encode_focus_event(gained));
+    }
+    return true;
+  }
   return true;
 }
 
@@ -823,6 +930,17 @@ bool App::update(std::string& error) {
 
 std::string App::terminal_text() const {
   return terminal_ ? terminal_->plain_text() : std::string{};
+}
+
+std::string App::viewport_text() const {
+  std::string out;
+  for (const FrameRow& row : frame_.grid) {
+    for (const FrameCell& cell : row.cells) {
+      out += cell.graphemes.empty() ? std::string(" ") : cell.graphemes;
+    }
+    out.push_back('\n');
+  }
+  return out;
 }
 
 bool App::should_close() const {

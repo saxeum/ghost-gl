@@ -84,6 +84,8 @@ class App {
     return title_.empty() ? std::string("zordak") : title_;
   }
   [[nodiscard]] std::string terminal_text() const;
+  /// Visible viewport rows as plain text (one row per line, spaces for blanks).
+  [[nodiscard]] std::string viewport_text() const;
   [[nodiscard]] int bell_count() const { return bell_count_; }
   /// True once the PTY reached EOF and the child has been reaped.
   [[nodiscard]] bool should_close() const;
@@ -94,6 +96,7 @@ class App {
   void install_terminal_callbacks();
   void write_to_pty(std::string_view bytes);
   void send_key_event(const KeyEvent& event);
+  void send_mouse_event(MouseAction action, MouseButton button, float x, float y);
   void refresh_frame();
   void build_vertices();
   void upload_vertices();
@@ -136,7 +139,9 @@ class App {
   int last_drawable_height_ = 0;
   bool grid_dirty_ = false;
   bool suppress_text_input_ = false;
+  bool any_mouse_button_pressed_ = false;
   KeyEncoder key_encoder_;
+  MouseEncoder mouse_encoder_;
 };
 
 }  // namespace zordak

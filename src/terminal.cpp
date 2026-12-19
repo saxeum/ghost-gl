@@ -368,6 +368,48 @@ GhosttyMods to_ghostty_mods(const KeyMods& mods) {
   return out;
 }
 
+GhosttyMouseAction to_ghostty_mouse_action(MouseAction action) {
+  switch (action) {
+    case MouseAction::Release:
+      return GHOSTTY_MOUSE_ACTION_RELEASE;
+    case MouseAction::Motion:
+      return GHOSTTY_MOUSE_ACTION_MOTION;
+    case MouseAction::Press:
+    default:
+      return GHOSTTY_MOUSE_ACTION_PRESS;
+  }
+}
+
+GhosttyMouseButton to_ghostty_mouse_button(MouseButton button) {
+  switch (button) {
+    case MouseButton::Left:
+      return GHOSTTY_MOUSE_BUTTON_LEFT;
+    case MouseButton::Right:
+      return GHOSTTY_MOUSE_BUTTON_RIGHT;
+    case MouseButton::Middle:
+      return GHOSTTY_MOUSE_BUTTON_MIDDLE;
+    case MouseButton::Four:
+      return GHOSTTY_MOUSE_BUTTON_FOUR;
+    case MouseButton::Five:
+      return GHOSTTY_MOUSE_BUTTON_FIVE;
+    case MouseButton::Six:
+      return GHOSTTY_MOUSE_BUTTON_SIX;
+    case MouseButton::Seven:
+      return GHOSTTY_MOUSE_BUTTON_SEVEN;
+    case MouseButton::Eight:
+      return GHOSTTY_MOUSE_BUTTON_EIGHT;
+    case MouseButton::Nine:
+      return GHOSTTY_MOUSE_BUTTON_NINE;
+    case MouseButton::Ten:
+      return GHOSTTY_MOUSE_BUTTON_TEN;
+    case MouseButton::Eleven:
+      return GHOSTTY_MOUSE_BUTTON_ELEVEN;
+    case MouseButton::None:
+    default:
+      return GHOSTTY_MOUSE_BUTTON_UNKNOWN;
+  }
+}
+
 GhosttyKeyAction to_ghostty_action(KeyAction action) {
   switch (action) {
     case KeyAction::Release:
@@ -502,6 +544,29 @@ void Terminal::scroll_viewport_delta(std::intptr_t delta_rows) {
   behavior.value.delta = delta_rows;
   check(ghostty_terminal_scroll_viewport(impl_->handle, behavior),
         "ghostty_terminal_scroll_viewport(delta)");
+}
+
+bool Terminal::mode_enabled(std::uint16_t mode, bool ansi) const {
+  GhosttyTerminalModeConfig config{};
+  config.mode = ghostty_mode_new(mode, ansi);
+  config.value = false;
+  check(ghostty_terminal_get(impl_->handle, GHOSTTY_TERMINAL_DATA_MODE, &config),
+        "ghostty_terminal_get(mode)");
+  return config.value;
+}
+
+bool Terminal::mouse_tracking_enabled() const {
+  bool value = false;
+  check(ghostty_terminal_get(impl_->handle, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &value),
+        "ghostty_terminal_get(mouse_tracking)");
+  return value;
+}
+
+bool Terminal::alternate_screen_active() const {
+  GhosttyTerminalScreen screen = GHOSTTY_TERMINAL_SCREEN_PRIMARY;
+  check(ghostty_terminal_get(impl_->handle, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen),
+        "ghostty_terminal_get(active_screen)");
+  return screen == GHOSTTY_TERMINAL_SCREEN_ALTERNATE;
 }
 
 void Terminal::set_default_cursor_style(CursorStyle style) {
@@ -743,6 +808,119 @@ std::string KeyEncoder::encode(const KeyEvent& event) const {
       ghostty_key_encoder_encode(impl_->encoder, key_event,
                                  reinterpret_cast<std::uint8_t*>(out.data()), out.size(), &written),
       "ghostty_key_encoder_encode");
+  out.resize(written);
+  return out;
+}
+
+std::string encode_focus_event(bool gained) {
+  const GhosttyFocusEvent event = gained ? GHOSTTY_FOCUS_GAINED : GHOSTTY_FOCUS_LOST;
+  std::size_t needed = 0;
+  GhosttyResult result = ghostty_focus_encode(event, nullptr, 0, &needed);
+  if (result == GHOSTTY_SUCCESS) {
+    return {};
+  }
+  if (result != GHOSTTY_OUT_OF_SPACE) {
+    check(result, "ghostty_focus_encode(size)");
+  }
+  std::string out(needed, '\0');
+  std::size_t written = 0;
+  check(ghostty_focus_encode(event, reinterpret_cast<std::uint8_t*>(out.data()), out.size(),
+                             &written),
+        "ghostty_focus_encode");
+  out.resize(written);
+  return out;
+}
+
+struct MouseEncoder::Impl {
+  GhosttyMouseEncoder encoder = nullptr;
+
+  ~Impl() {
+    if (encoder != nullptr) ghostty_mouse_encoder_free(encoder);
+  }
+};
+
+MouseEncoder::MouseEncoder() : impl_(std::make_unique<Impl>()) {
+  check(ghostty_mouse_encoder_new(nullptr, &impl_->encoder), "ghostty_mouse_encoder_new");
+}
+
+MouseEncoder::~MouseEncoder() = default;
+MouseEncoder::MouseEncoder(MouseEncoder&&) noexcept = default;
+MouseEncoder& MouseEncoder::operator=(MouseEncoder&&) noexcept = default;
+
+void MouseEncoder::sync_from_terminal(const Terminal& terminal) {
+  check(ghostty_mouse_encoder_set_from_terminal(impl_->encoder, terminal.impl_->handle),
+        "ghostty_mouse_encoder_set_from_terminal");
+}
+
+void MouseEncoder::set_size(std::uint32_t screen_width, std::uint32_t screen_height,
+                            std::uint32_t cell_width, std::uint32_t cell_height) {
+  GhosttyMouseEncoderSize size = GHOSTTY_INIT_SIZED(GhosttyMouseEncoderSize);
+  size.screen_width = screen_width;
+  size.screen_height = screen_height;
+  size.cell_width = cell_width;
+  size.cell_height = cell_height;
+  size.padding_top = 0;
+  size.padding_bottom = 0;
+  size.padding_left = 0;
+  size.padding_right = 0;
+  check(ghostty_mouse_encoder_set(impl_->encoder, GHOSTTY_MOUSE_ENCODER_OPT_SIZE, &size),
+        "ghostty_mouse_encoder_set(size)");
+}
+
+void MouseEncoder::set_any_button_pressed(bool pressed) {
+  check(ghostty_mouse_encoder_set(impl_->encoder, GHOSTTY_MOUSE_ENCODER_OPT_ANY_BUTTON_PRESSED,
+                                  &pressed),
+        "ghostty_mouse_encoder_set(any_button_pressed)");
+}
+
+void MouseEncoder::set_track_last_cell(bool enabled) {
+  check(ghostty_mouse_encoder_set(impl_->encoder, GHOSTTY_MOUSE_ENCODER_OPT_TRACK_LAST_CELL,
+                                  &enabled),
+        "ghostty_mouse_encoder_set(track_last_cell)");
+}
+
+void MouseEncoder::reset() {
+  check(ghostty_mouse_encoder_reset(impl_->encoder), "ghostty_mouse_encoder_reset");
+}
+
+std::string MouseEncoder::encode(const MouseEvent& event) {
+  GhosttyMouseEvent mouse_event = nullptr;
+  check(ghostty_mouse_event_new(nullptr, &mouse_event), "ghostty_mouse_event_new");
+  struct Guard {
+    GhosttyMouseEvent event;
+    ~Guard() {
+      if (event != nullptr) ghostty_mouse_event_free(event);
+    }
+  } guard{mouse_event};
+
+  check(ghostty_mouse_event_set_action(mouse_event, to_ghostty_mouse_action(event.action)),
+        "mouse_event_set_action");
+  if (event.button == MouseButton::None) {
+    check(ghostty_mouse_event_clear_button(mouse_event), "mouse_event_clear_button");
+  } else {
+    check(ghostty_mouse_event_set_button(mouse_event, to_ghostty_mouse_button(event.button)),
+          "mouse_event_set_button");
+  }
+  check(ghostty_mouse_event_set_mods(mouse_event, to_ghostty_mods(event.mods)),
+        "mouse_event_set_mods");
+  const GhosttyMousePosition position{event.x, event.y};
+  check(ghostty_mouse_event_set_position(mouse_event, position), "mouse_event_set_position");
+
+  std::size_t needed = 0;
+  GhosttyResult result =
+      ghostty_mouse_encoder_encode(impl_->encoder, mouse_event, nullptr, 0, &needed);
+  if (result == GHOSTTY_SUCCESS) {
+    return {};
+  }
+  if (result != GHOSTTY_OUT_OF_SPACE) {
+    check(result, "ghostty_mouse_encoder_encode(size)");
+  }
+  std::string out(needed, '\0');
+  std::size_t written = 0;
+  check(ghostty_mouse_encoder_encode(impl_->encoder, mouse_event,
+                                     reinterpret_cast<std::uint8_t*>(out.data()), out.size(),
+                                     &written),
+        "ghostty_mouse_encoder_encode");
   out.resize(written);
   return out;
 }
