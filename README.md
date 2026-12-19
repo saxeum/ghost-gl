@@ -88,6 +88,61 @@ overrides the terminal default foreground/background (and default cursor color
 uses the themed foreground); the ANSI palette comes from libghostty-vt's
 defaults.
 
+## Font quality
+
+Rasterisation quality is measured rather than eyeballed. `make metrics` prints a
+report for the shipped faces: per-face metrics, ink overflow past the cell box,
+atlas packing health, summed glyph coverage, the sRGB-vs-linear blending error,
+and what a cache costs when a frame's working set does not fit the atlas.
+
+```sh
+make metrics FONT=assets/MonofurNerdFontMono-Regular.ttf SIZES=12,16,24,30
+make metrics FONT=assets/MonofurNerdFontMono-Regular.ttf SIZES=30 ATLAS=512
+```
+
+Bold and Italic siblings are derived from `FONT`; pass `--bold`/`--italic` to
+override. `--json <path>` emits the same numbers machine-readably. On this tree
+at 30 px the report shows four things worth knowing:
+
+- **Cross-face metrics.** The face table compares each style against Regular,
+  which is the face the grid pitch is measured from. Italic reports a taller
+  line height and higher ascender (32/26 vs 30/25 at 30 px), so it is flagged as
+  diverging and a mixed-style row can shift an italic glyph against the grid.
+
+- **Blending space.** Glyph coverage is a linear-light quantity, but the
+  fragment shader uses it as an sRGB-space alpha (`frag_color.a = coverage`,
+  blended with `GL_SRC_ALPHA`/`GL_ONE_MINUS_SRC_ALPHA` into a non-sRGB default
+  framebuffer). Against linear-light blending the error peaks around 57/255 at
+  mid coverage, so antialiased text currently renders slightly light. Zero at
+  full and zero coverage, so solid cells (backgrounds, cursor, decorations) are
+  unaffected.
+- **Cell containment.** Ink can reach up to 1 px outside its cell for some
+  glyphs (`(`, box drawing, Powerline, some icons).
+- **Cache effectiveness.** A 2048² atlas holds a large mixed-glyph working set
+  with no evictions and warm frames far cheaper than cold; a 512² atlas cannot,
+  and every frame re-rasterises from scratch.
+
+The invariants behind those observations are checked by
+`zordak_font_quality_tests` (part of `make test`), which asserts *properties*
+(packing never collides, ink overhang stays bounded, cell metrics agree across
+faces, warm frames stay cheap) rather than exact coverage values, so a FreeType
+or font version bump does not fail the build spuriously.
+
+For deliberate before/after comparisons of a rasterisation change there is a
+coverage recording, which is **not** part of `make test`:
+
+```sh
+make golden FONT=assets/MonofurNerdFontMono-Regular.ttf MODE=write OUT=/tmp/coverage.txt
+# ...make a change...
+make golden FONT=assets/MonofurNerdFontMono-Regular.ttf MODE=check OUT=/tmp/coverage.txt
+```
+
+It records per-glyph geometry and summed coverage for a fixed codepoint set.
+Geometry is compared exactly; coverage within a tolerance, because a hinting or
+FreeType change is expected to move it slightly and that should read as a visible
+delta rather than a red build. It compares FreeType coverage rather than
+framebuffer screenshots, which vary across GPU drivers.
+
 ## Architecture & scope
 
 - **libghostty-vt owns terminal state**: parsing, grid/scrollback/reflow, styles,
@@ -103,7 +158,11 @@ defaults.
   foreground/background, not the 256-color palette; no Kitty graphics/images,
   hyperlinks, search, tabs/splits, IME composition UI, scrollbar handle, or
   word/line selection gestures; POSIX hosts only (Linux/macOS headers; no
-  Windows ConPTY).
+  Windows ConPTY). Text rendering has known approximations too, all measurable
+  with `make metrics` (see **Font quality**): coverage is blended in sRGB space
+  rather than linear light, glyph ink can overhang its cell by up to 1 px, and
+  cell metrics come from the Regular face only, so the taller Italic face can
+  shift baselines slightly within a mixed-style row.
 
 ## Layout
 
@@ -113,6 +172,9 @@ assets/MonofurNerdFontMono-{Regular,Bold,Italic}.ttf  fonts loaded at runtime
 assets/Monofur-LICENSE.txt  monofur freeware license text
 assets/README.md            font attribution, fallback chain, shaping scope
 include/zordak/text.hpp     FreeType metrics, dynamic GlyphCache
+tools/font_metrics.cpp      headless font-quality metrics report (make metrics)
+tools/font_quality_golden.cpp  on-demand glyph coverage recording (make golden)
+tests/font_quality.hpp      shared measurement helpers for both of the above
 include/zordak/zoom.hpp     discrete zoom steps
 include/zordak/terminal.hpp RAII libghostty-vt terminal + render state wrapper
 include/zordak/terminal_frame.hpp renderer-ready grid model with resolved colors
