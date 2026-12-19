@@ -207,7 +207,7 @@ void test_app_keyboard_to_pty() {
   options.spawn_pty = true;
   options.command = {
       "/bin/sh", "-c",
-      "stty -echo; while IFS= read -r line; do printf 'LINE:%s\\r\\n' \"$line\"; done"};
+      R"(stty -echo; while IFS= read -r line; do printf 'LINE:%s\r\n' "$line"; done)"};
   std::string error;
   if (!app.init(options, error)) {
     std::fprintf(stderr, "app init failed: %s\n", error.c_str());

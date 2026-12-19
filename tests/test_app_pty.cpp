@@ -137,7 +137,7 @@ void test_pty_output_rendered() {
 void test_osc_title_and_bell() {
   zordak::App app;
   std::string error;
-  if (!init_app(app, {"/bin/sh", "-c", "printf '\\033]0;pty title\\007'; printf '\\007bell'"},
+  if (!init_app(app, {"/bin/sh", "-c", R"(printf '\033]0;pty title\007'; printf '\007bell')"},
                 error)) {
     std::fprintf(stderr, "app init failed: %s\n", error.c_str());
     ++failures;

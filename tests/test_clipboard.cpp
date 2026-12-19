@@ -117,7 +117,7 @@ void test_clipboard_callbacks_and_osc52() {
   std::string clipboard = "hello clipboard";
   bool saw_write = false;
   terminal.set_clipboard_read_callback([&](std::string_view mime, std::string& out) {
-    if (mime.rfind("text/", 0) != 0) {
+    if (!mime.starts_with("text/")) {
       return false;
     }
     out = clipboard;
@@ -131,7 +131,7 @@ void test_clipboard_callbacks_and_osc52() {
           return true;
         }
         for (const auto& entry : contents) {
-          if (entry.mime.rfind("text/", 0) == 0) {
+          if (entry.mime.starts_with("text/")) {
             clipboard = entry.data;
             saw_write = true;
             return true;

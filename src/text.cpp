@@ -307,7 +307,7 @@ struct GlyphCache::Impl {
   }
 
   void reset_packing() {
-    std::fill(pixels.begin(), pixels.end(), 0);
+    std::ranges::fill(pixels, 0);
     if (!pixels.empty()) pixels[0] = 255;
     cursor_x = kPad;
     cursor_y = kPad;
@@ -354,13 +354,9 @@ struct GlyphCache::Impl {
   bool can_pack(int width, int height) const {
     if (width <= 0 || height <= 0) return true;
     if (width + 2 * kPad > atlas_size || height + 2 * kPad > atlas_size) return false;
-    int x = cursor_x;
     int y = cursor_y;
-    int row_h = row_height;
-    if (x + width + kPad > atlas_size) {
-      x = kPad;
-      y += row_h + kPad;
-      row_h = 0;
+    if (cursor_x + width + kPad > atlas_size) {
+      y += row_height + kPad;
     }
     return y + height + kPad <= atlas_size;
   }
@@ -428,7 +424,7 @@ struct GlyphCache::Impl {
     std::unordered_map<std::string, Entry> kept;
     for (auto& [key, entry] : entries) {
       if (entry.frame == frame_counter) {
-        kept.emplace(key, std::move(entry));
+        kept.emplace(key, entry);
       }
     }
     eviction_count += entries.size() - kept.size();
@@ -593,7 +589,7 @@ bool GlyphCache::init(const FontFacePaths& paths, int pixel_size, int atlas_size
   next->ascent = static_cast<int>(regular->size->metrics.ascender >> 6);
   next->line_height = static_cast<int>((regular->size->metrics.height + 63) >> 6);
   next->cell_width = 0;
-  for (unsigned long code = static_cast<unsigned long>(kFirstAscii);
+  for (auto code = static_cast<unsigned long>(kFirstAscii);
        code <= static_cast<unsigned long>(kLastAscii); ++code) {
     if (FT_Load_Char(regular, code, FT_LOAD_DEFAULT) != 0) continue;
     const int advance = static_cast<int>((regular->glyph->advance.x + 32) >> 6);
@@ -642,7 +638,7 @@ const Glyph& GlyphCache::glyph(std::string_view graphemes, FontStyle style) {
   entry.glyph = impl_->rasterize(impl_->faces[Impl::idx(actual)], graphemes);
   entry.frame = impl_->frame_counter;
   entry.last_used = ++impl_->use_counter;
-  auto inserted = impl_->entries.emplace(key, std::move(entry)).first;
+  auto inserted = impl_->entries.emplace(key, entry).first;
   return inserted->second.glyph;
 }
 

@@ -926,9 +926,9 @@ RenderSnapshot RenderState::snapshot() const {
   snapshot.cursor.password_input = cursor.password_input;
   snapshot.cursor.style = to_cursor_style(cursor.visual_style);
 
-  check(
-      ghostty_render_state_get(impl_->state, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &impl_->rows),
-      "render_state_get(row_iterator)");
+  check(ghostty_render_state_get(impl_->state, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR,
+                                 static_cast<void*>(&impl_->rows)),
+        "render_state_get(row_iterator)");
 
   while (ghostty_render_state_row_iterator_next(impl_->rows)) {
     Row row;
@@ -941,7 +941,7 @@ RenderSnapshot RenderState::snapshot() const {
         "render_state_row_get(dirty)");
     row.dirty = row_dirty;
     check(ghostty_render_state_row_get(impl_->rows, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS,
-                                       &impl_->cells),
+                                       static_cast<void*>(&impl_->cells)),
           "render_state_row_get(cells)");
     while (ghostty_render_state_row_cells_next(impl_->cells)) {
       Cell cell;

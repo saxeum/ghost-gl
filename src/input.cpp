@@ -402,7 +402,7 @@ std::string key_text(Key key, bool shift) {
   if (shift) {
     ch = shifted_ascii(ch, ch);
   }
-  return std::string(1, ch);
+  return {ch};
 }
 
 }  // namespace
@@ -414,108 +414,31 @@ bool is_quit_shortcut(const SDL_KeyboardEvent& event) {
 }
 
 bool is_printable_key(Key key) {
+  const auto value = static_cast<std::uint8_t>(key);
+  const auto lo = static_cast<std::uint8_t>(Key::A);
+  const auto hi = static_cast<std::uint8_t>(Key::Z);
+  if (value >= lo && value <= hi) return true;
+  const auto digit0 = static_cast<std::uint8_t>(Key::Digit0);
+  const auto digit9 = static_cast<std::uint8_t>(Key::Digit9);
+  if (value >= digit0 && value <= digit9) return true;
   switch (key) {
-    case Key::A:
-      return true;
-    case Key::B:
-      return true;
-    case Key::C:
-      return true;
-    case Key::D:
-      return true;
-    case Key::E:
-      return true;
-    case Key::F:
-      return true;
-    case Key::G:
-      return true;
-    case Key::H:
-      return true;
-    case Key::I:
-      return true;
-    case Key::J:
-      return true;
-    case Key::K:
-      return true;
-    case Key::L:
-      return true;
-    case Key::M:
-      return true;
-    case Key::N:
-      return true;
-    case Key::O:
-      return true;
-    case Key::P:
-      return true;
-    case Key::Q:
-      return true;
-    case Key::R:
-      return true;
-    case Key::S:
-      return true;
-    case Key::T:
-      return true;
-    case Key::U:
-      return true;
-    case Key::V:
-      return true;
-    case Key::W:
-      return true;
-    case Key::X:
-      return true;
-    case Key::Y:
-      return true;
-    case Key::Z:
-      return true;
-    case Key::Digit0:
-      return true;
-    case Key::Digit1:
-      return true;
-    case Key::Digit2:
-      return true;
-    case Key::Digit3:
-      return true;
-    case Key::Digit4:
-      return true;
-    case Key::Digit5:
-      return true;
-    case Key::Digit6:
-      return true;
-    case Key::Digit7:
-      return true;
-    case Key::Digit8:
-      return true;
-    case Key::Digit9:
-      return true;
     case Key::Backquote:
-      return true;
     case Key::Backslash:
-      return true;
     case Key::BracketLeft:
-      return true;
     case Key::BracketRight:
-      return true;
     case Key::Comma:
-      return true;
     case Key::Equal:
-      return true;
     case Key::Minus:
-      return true;
     case Key::Period:
-      return true;
     case Key::Quote:
-      return true;
     case Key::Semicolon:
-      return true;
     case Key::Slash:
-      return true;
     case Key::Space:
       return true;
     default:
       return false;
   }
 }
-
 bool has_text_modifier(const KeyMods& mods) { return mods.ctrl || mods.alt || mods.super; }
 
 KeyEvent map_sdl_key_event(const SDL_KeyboardEvent& event, bool release) {

@@ -36,7 +36,7 @@ struct Mesh {
 inline constexpr int kFirstAscii = 32;
 inline constexpr int kLastAscii = 126;
 inline constexpr std::size_t kAsciiGlyphCount =
-    static_cast<std::size_t>(kLastAscii - kFirstAscii + 1);
+    static_cast<std::size_t>(kLastAscii - kFirstAscii) + 1U;
 
 /// Placement and atlas coordinates of one printable ASCII glyph.
 struct Glyph {
