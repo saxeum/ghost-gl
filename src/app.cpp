@@ -14,7 +14,6 @@
 namespace zordak {
 namespace {
 
-constexpr int kTerminalFontPx = 30;
 constexpr std::string_view kFontFileRegular = "MonofurNerdFontMono-Regular.ttf";
 constexpr std::string_view kFontFileBold = "MonofurNerdFontMono-Bold.ttf";
 constexpr std::string_view kFontFileItalic = "MonofurNerdFontMono-Italic.ttf";
@@ -314,6 +313,7 @@ App::~App() { shutdown(); }
 
 bool App::init(const AppOptions& options, std::string& error) {
   log_events_ = options.log_events;
+  zoom_px_ = options.initial_zoom_px;
   spawn_pty_ = options.spawn_pty;
   pty_command_ = options.command;
 
@@ -419,6 +419,7 @@ bool App::init(const AppOptions& options, std::string& error) {
     shutdown();
     return false;
   }
+  update_title();
   return true;
 }
 
@@ -454,6 +455,7 @@ void App::shutdown() {
   bell_count_ = 0;
   any_mouse_button_pressed_ = false;
   selecting_ = false;
+  ctrl_held_ = false;
 
   if (context_ != nullptr) {
     SDL_GL_DeleteContext(context_);
@@ -563,6 +565,15 @@ void App::copy_selection() {
   }
 }
 
+void App::update_title() {
+  if (window_ == nullptr) {
+    return;
+  }
+  const std::string base = title_.empty() ? std::string("zordak") : title_;
+  const std::string full = base + " - " + std::to_string(zoom_px_) + " px";
+  SDL_SetWindowTitle(window_, full.c_str());
+}
+
 void App::paste_clipboard() {
   if (!terminal_) {
     return;
@@ -610,10 +621,7 @@ void App::install_terminal_callbacks() {
   });
   terminal_->set_title_changed_callback([this](std::string_view title) {
     title_.assign(title);
-    const std::string window_title = title_.empty() ? std::string("zordak") : title_;
-    if (window_ != nullptr) {
-      SDL_SetWindowTitle(window_, window_title.c_str());
-    }
+    update_title();
     if (log_events_) {
       std::fprintf(stderr, "[title] %s\n", title_.c_str());
       std::fflush(stderr);
@@ -896,13 +904,28 @@ bool App::handle_event(const SDL_Event& event) {
     return true;
   }
   if (event.type == SDL_KEYUP) {
+    const SDL_Scancode sc = event.key.keysym.scancode;
+    if (sc == SDL_SCANCODE_LCTRL || sc == SDL_SCANCODE_RCTRL) {
+      ctrl_held_ = false;
+    }
     suppress_text_input_ = false;
     send_key_event(map_sdl_key_event(event.key, true));
     return true;
   }
   if (event.type == SDL_KEYDOWN) {
+    const SDL_Scancode sc = event.key.keysym.scancode;
+    if (sc == SDL_SCANCODE_LCTRL || sc == SDL_SCANCODE_RCTRL) {
+      ctrl_held_ = true;
+    }
     if (is_quit_shortcut(event.key)) {
       return false;
+    }
+    const bool ctrl = ctrl_held_ || ((event.key.keysym.mod | SDL_GetModState()) & KMOD_CTRL) != 0;
+    if (ctrl && (event.key.keysym.sym == SDLK_0 || event.key.keysym.sym == SDLK_KP_0 ||
+                 sc == SDL_SCANCODE_0 || sc == SDL_SCANCODE_KP_0)) {
+      zoom_px_ = kDefaultTerminalFontPx;
+      update_title();
+      return true;
     }
     const bool ctrl_shift = (event.key.keysym.mod & KMOD_CTRL) != 0 &&
                             (event.key.keysym.mod & KMOD_SHIFT) != 0 &&
@@ -984,6 +1007,16 @@ bool App::handle_event(const SDL_Event& event) {
     }
     const float x = static_cast<float>(event.wheel.mouseX) * scale;
     const float y = static_cast<float>(event.wheel.mouseY) * scale;
+    const bool ctrl = ctrl_held_ || ((SDL_GetModState() & KMOD_CTRL) != 0);
+    if (ctrl) {
+      if (wheel_y > 0) {
+        zoom_px_ = next_zoom(zoom_px_);
+      } else if (wheel_y < 0) {
+        zoom_px_ = previous_zoom(zoom_px_);
+      }
+      update_title();
+      return true;
+    }
     if (terminal_ && terminal_->mouse_tracking_enabled()) {
       const MouseButton vertical = wheel_y > 0 ? MouseButton::Four : MouseButton::Five;
       for (int i = 0; i < std::abs(wheel_y); ++i) {
@@ -1053,7 +1086,7 @@ bool App::update(std::string& error) {
   if (drawable_width <= 0 || drawable_height <= 0) {
     return true;
   }
-  const int font_px = effective_pixel_size(kTerminalFontPx, window_scale(window_));
+  const int font_px = effective_pixel_size(zoom_px_, window_scale(window_));
   const bool grid_changed = !terminal_ || font_px != font_px_ ||
                             drawable_width != last_drawable_width_ ||
                             drawable_height != last_drawable_height_;

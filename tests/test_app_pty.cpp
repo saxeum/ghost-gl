@@ -129,7 +129,7 @@ void test_pty_output_rendered() {
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
   expect(app.should_close(), "app reports should_close after child exit and EOF");
-  expect(app.window_title() == "zordak", "default title before OSC title change");
+  expect(app.window_title() == "zordak - 30 px", "default title before OSC title change");
   app.shutdown();
 }
 
@@ -147,10 +147,12 @@ void test_osc_title_and_bell() {
   int height = 0;
   const bool got = pump_until(
       app, false, "title and bell",
-      [](const zordak::App& a) { return a.window_title() == "pty title" && has_text(a, "bell"); },
+      [](const zordak::App& a) {
+        return a.window_title() == "pty title - 30 px" && has_text(a, "bell");
+      },
       rgb, width, height, error);
   expect(got, "OSC title and bell output processed");
-  expect(app.window_title() == "pty title", "window title updated by OSC 0");
+  expect(app.window_title() == "pty title - 30 px", "window title updated by OSC 0");
   expect(app.bell_count() == 1, "bell callback counted");
   app.shutdown();
 }
