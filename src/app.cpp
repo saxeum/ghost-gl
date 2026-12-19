@@ -491,8 +491,8 @@ void App::send_key_event(const KeyEvent& event) {
   }
   if (log_events_) {
     std::fprintf(stderr, "[key] send %zu byte(s):", bytes.size());
-    for (const unsigned char byte : bytes) {
-      std::fprintf(stderr, " %02x", byte);
+    for (const char ch : bytes) {
+      std::fprintf(stderr, " %02x", static_cast<unsigned char>(ch));
     }
     std::fprintf(stderr, "\n");
     std::fflush(stderr);

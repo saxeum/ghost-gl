@@ -28,12 +28,12 @@ void expect(bool condition, const char* what) {
 void expect_bytes(const std::string& actual, std::string_view expected, const char* what) {
   if (actual != expected) {
     std::fprintf(stderr, "FAIL %s: expected", what);
-    for (const unsigned char byte : expected) {
-      std::fprintf(stderr, " %02x", byte);
+    for (const char ch : expected) {
+      std::fprintf(stderr, " %02x", static_cast<unsigned char>(ch));
     }
     std::fprintf(stderr, ", got");
-    for (const unsigned char byte : actual) {
-      std::fprintf(stderr, " %02x", byte);
+    for (const char ch : actual) {
+      std::fprintf(stderr, " %02x", static_cast<unsigned char>(ch));
     }
     std::fprintf(stderr, "\n");
     ++failures;
