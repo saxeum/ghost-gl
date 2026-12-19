@@ -21,6 +21,8 @@ struct FrameCell {
   Color fg{};
   /// Resolved background color: style bg (or default), inverse applied.
   Color bg{};
+  /// Resolved underline color; defaults to the resolved foreground color.
+  Color underline{};
 };
 
 /// One row of a TerminalFrame.
@@ -40,6 +42,7 @@ struct FrameRow {
 /// - Inverse swaps the resolved fg and bg.
 /// - Faint blends the resolved fg halfway toward the resolved bg per channel:
 ///   (fg + bg + 1) / 2.
+/// - Underline color resolves like fg/bg, defaulting to the resolved fg.
 struct TerminalFrame {
   std::uint16_t cols = 0;
   std::uint16_t rows = 0;

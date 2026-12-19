@@ -140,6 +140,9 @@ class Terminal {
   /// Resets terminal state, keeping the current dimensions.
   void reset();
 
+  /// Sets the cursor shape restored by DECSCUSR 0 (default cursor style).
+  void set_default_cursor_style(CursorStyle style);
+
   [[nodiscard]] std::uint16_t cols() const;
   [[nodiscard]] std::uint16_t rows() const;
   [[nodiscard]] std::size_t scrollback_rows() const;

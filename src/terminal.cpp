@@ -84,6 +84,20 @@ CellWidth to_cell_width(GhosttyCellWide wide) {
   }
 }
 
+GhosttyCursorStyle from_cursor_style(CursorStyle style) {
+  switch (style) {
+    case CursorStyle::Bar:
+      return GHOSTTY_CURSOR_STYLE_BAR;
+    case CursorStyle::Underline:
+      return GHOSTTY_CURSOR_STYLE_UNDERLINE;
+    case CursorStyle::HollowBlock:
+      return GHOSTTY_CURSOR_STYLE_BLOCK_HOLLOW;
+    case CursorStyle::Block:
+    default:
+      return GHOSTTY_CURSOR_STYLE_BLOCK;
+  }
+}
+
 CursorStyle to_cursor_style(GhosttyCursorStyle style) {
   switch (style) {
     case GHOSTTY_CURSOR_STYLE_BAR:
@@ -146,6 +160,13 @@ void Terminal::resize(std::uint16_t cols, std::uint16_t rows, std::uint32_t cell
 }
 
 void Terminal::reset() { ghostty_terminal_reset(impl_->handle); }
+
+void Terminal::set_default_cursor_style(CursorStyle style) {
+  const GhosttyCursorStyle cursor_style = from_cursor_style(style);
+  check(
+      ghostty_terminal_set(impl_->handle, GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_STYLE, &cursor_style),
+      "ghostty_terminal_set(default_cursor_style)");
+}
 
 std::uint16_t Terminal::cols() const {
   std::uint16_t value = 0;

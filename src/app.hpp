@@ -48,6 +48,9 @@ class App {
   /// Writes raw VT bytes into the terminal (no-op before init or after shutdown).
   void feed(std::string_view bytes);
 
+  /// Sets the cursor shape restored by DECSCUSR 0 (default cursor style).
+  void set_default_cursor_style(CursorStyle style);
+
   /// Handles scale/font/grid changes and rebuilds the terminal frame and quads.
   bool update(std::string& error);
 
@@ -65,6 +68,9 @@ class App {
   [[nodiscard]] int cell_height() const { return cell_h_; }
   [[nodiscard]] int cursor_col() const { return cursor_col_; }
   [[nodiscard]] int cursor_row() const { return cursor_row_; }
+  [[nodiscard]] bool cursor_visible() const { return frame_.cursor.visible; }
+  [[nodiscard]] bool cursor_blinking() const { return frame_.cursor.blinking; }
+  [[nodiscard]] CursorStyle cursor_style() const { return frame_.cursor.style; }
 
  private:
   bool load_font(int font_px, std::string& error);

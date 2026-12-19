@@ -55,6 +55,22 @@ bool uniform_cell(const std::vector<std::uint8_t>& rgb, int width, int height, i
   return true;
 }
 
+bool cell_pixels_differ(const std::vector<std::uint8_t>& rgb, int width, int col_a, int row_a,
+                        int col_b, int row_b, int cell_w, int cell_h) {
+  const int ax = col_a * cell_w;
+  const int ay = row_a * cell_h;
+  const int bx = col_b * cell_w;
+  const int by = row_b * cell_h;
+  for (int y = 0; y < cell_h; ++y) {
+    for (int x = 0; x < cell_w; ++x) {
+      if (!(pixel_at(rgb, width, ax + x, ay + y) == pixel_at(rgb, width, bx + x, by + y))) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 int ink_pixels(const std::vector<std::uint8_t>& rgb, int width, int height, int col, int row,
                int cell_w, int cell_h, Rgb background) {
   const int x0 = col * cell_w;
@@ -199,6 +215,143 @@ int main(int argc, char** argv) {
       return 1;
     }
     expect(second_rgb == rgb, "static sample renders identically");
+  }
+
+  // Style fixture: truecolor background, invisible text, bold vs normal,
+  // italic vs normal, underline, and strikethrough.
+  app.feed(
+      "\x1b[2J\x1b[H"
+      "\x1b[48;2;12;34;56m \x1b[0m"
+      "\x1b[1;2H\x1b[8mHIDDEN\x1b[0m"
+      "\x1b[2;1HM\x1b[2;2H\x1b[1mM\x1b[0m"
+      "\x1b[3;1Hi\x1b[3;2H\x1b[3mi\x1b[0m"
+      "\x1b[4;1H\x1b[4mUU\x1b[0m"
+      "\x1b[5;1H\x1b[9mSS\x1b[0m"
+      "\x1b[6;1H");
+  std::vector<std::uint8_t> style_rgb;
+  int style_width = 0;
+  int style_height = 0;
+  if (!render_frame(app, watch, "style fixture", style_rgb, style_width, style_height, error)) {
+    std::fprintf(stderr, "style fixture render failed: %s\n", error.c_str());
+    return 1;
+  }
+  Rgb truecolor_bg;
+  expect(uniform_cell(style_rgb, style_width, style_height, 0, 0, cell_w, cell_h, truecolor_bg),
+         "truecolor background cell is uniform");
+  expect(truecolor_bg == Rgb{12, 34, 56}, "truecolor background is exact");
+  Rgb hidden_color;
+  expect(uniform_cell(style_rgb, style_width, style_height, 1, 0, cell_w, cell_h, hidden_color),
+         "invisible text cell is uniform");
+  expect(hidden_color == blank_color, "invisible text draws no glyph");
+  const int normal_ink =
+      ink_pixels(style_rgb, style_width, style_height, 0, 1, cell_w, cell_h, blank_color);
+  const int bold_ink =
+      ink_pixels(style_rgb, style_width, style_height, 1, 1, cell_w, cell_h, blank_color);
+  expect(normal_ink > 0 && bold_ink > normal_ink, "bold glyph has more ink than normal");
+  expect(cell_pixels_differ(style_rgb, style_width, 0, 2, 1, 2, cell_w, cell_h),
+         "italic glyph differs from normal");
+  expect(ink_pixels(style_rgb, style_width, style_height, 1, 2, cell_w, cell_h, blank_color) > 0,
+         "italic glyph contains ink");
+  const Rgb underline_left = pixel_at(style_rgb, style_width, 1, 3 * cell_h + cell_h - 1);
+  const Rgb underline_right = pixel_at(style_rgb, style_width, cell_w - 2, 3 * cell_h + cell_h - 1);
+  expect(!(underline_left == blank_color) && underline_left == underline_right,
+         "underline spans the cell width at the cell bottom");
+  const Rgb strike_pixel = pixel_at(style_rgb, style_width, 1, 4 * cell_h + cell_h / 2);
+  expect(strike_pixel == cursor_color, "strikethrough line spans cell at mid-height");
+
+  // Cursor shapes and visibility: park on a blank cell at row 1, col 1.
+  app.feed("\x1b[2J\x1b[H\x1b[2;2H");
+  {
+    app.feed("\x1b[2 q");
+    std::vector<std::uint8_t> block_rgb;
+    int bw = 0;
+    int bh = 0;
+    if (!render_frame(app, watch, "cursor block", block_rgb, bw, bh, error)) {
+      return 1;
+    }
+    Rgb cursor_cell;
+    expect(uniform_cell(block_rgb, bw, bh, 1, 1, cell_w, cell_h, cursor_cell),
+           "block cursor cell solid");
+    expect(cursor_cell == cursor_color, "block cursor color");
+    expect(app.cursor_style() == zordak::CursorStyle::Block, "cursor style block");
+  }
+  {
+    app.feed("\x1b[6 q");
+    std::vector<std::uint8_t> bar_rgb;
+    int bw = 0;
+    int bh = 0;
+    if (!render_frame(app, watch, "cursor bar", bar_rgb, bw, bh, error)) {
+      return 1;
+    }
+    expect(app.cursor_style() == zordak::CursorStyle::Bar, "cursor style bar");
+    const int x0 = cell_w;
+    const int y0 = cell_h;
+    expect(pixel_at(bar_rgb, bw, x0, y0 + cell_h / 2) == cursor_color,
+           "bar cursor left edge is cursor color");
+    expect(pixel_at(bar_rgb, bw, x0 + cell_w / 2, y0 + cell_h / 2) == blank_color,
+           "bar cursor cell interior is background");
+  }
+  {
+    app.feed("\x1b[4 q");
+    std::vector<std::uint8_t> under_rgb;
+    int bw = 0;
+    int bh = 0;
+    if (!render_frame(app, watch, "cursor underline", under_rgb, bw, bh, error)) {
+      return 1;
+    }
+    expect(app.cursor_style() == zordak::CursorStyle::Underline, "cursor style underline");
+    const int x0 = cell_w;
+    const int y0 = cell_h;
+    expect(pixel_at(under_rgb, bw, x0 + cell_w / 2, y0 + cell_h - 1) == cursor_color,
+           "underline cursor bottom edge is cursor color");
+    expect(pixel_at(under_rgb, bw, x0 + cell_w / 2, y0 + cell_h / 2) == blank_color,
+           "underline cursor upper cell is background");
+  }
+  {
+    app.set_default_cursor_style(zordak::CursorStyle::HollowBlock);
+    app.feed("\x1b[0 q");
+    std::vector<std::uint8_t> hollow_rgb;
+    int bw = 0;
+    int bh = 0;
+    if (!render_frame(app, watch, "cursor hollow", hollow_rgb, bw, bh, error)) {
+      return 1;
+    }
+    expect(app.cursor_style() == zordak::CursorStyle::HollowBlock, "cursor style hollow");
+    const int x0 = cell_w;
+    const int y0 = cell_h;
+    expect(pixel_at(hollow_rgb, bw, x0, y0) == cursor_color, "hollow cursor border pixel");
+    expect(pixel_at(hollow_rgb, bw, x0 + cell_w - 1, y0 + cell_h - 1) == cursor_color,
+           "hollow cursor opposite border pixel");
+    expect(pixel_at(hollow_rgb, bw, x0 + cell_w / 2, y0 + cell_h / 2) == blank_color,
+           "hollow cursor center is background");
+  }
+  {
+    app.feed("\x1b[?25l");
+    std::vector<std::uint8_t> hidden_rgb;
+    int bw = 0;
+    int bh = 0;
+    if (!render_frame(app, watch, "cursor hidden", hidden_rgb, bw, bh, error)) {
+      return 1;
+    }
+    expect(!app.cursor_visible(), "cursor hidden flag");
+    Rgb cell;
+    expect(uniform_cell(hidden_rgb, bw, bh, 1, 1, cell_w, cell_h, cell) && cell == blank_color,
+           "hidden cursor leaves cell background");
+  }
+  {
+    app.feed("\x1b[?25h\x1b[1 q");
+    std::vector<std::uint8_t> blink_rgb;
+    int bw = 0;
+    int bh = 0;
+    if (!render_frame(app, watch, "cursor blinking block", blink_rgb, bw, bh, error)) {
+      return 1;
+    }
+    expect(app.cursor_visible() && app.cursor_blinking(), "cursor visible blinking state");
+    expect(app.cursor_style() == zordak::CursorStyle::Block, "blinking cursor is block");
+    Rgb cell;
+    expect(uniform_cell(blink_rgb, bw, bh, 1, 1, cell_w, cell_h, cell) && cell == cursor_color,
+           "blinking cursor drawn as solid block");
+    app.feed("\x1b[2 q");
   }
 
   // Live VT write: clear the screen and replace it with new colored text,
