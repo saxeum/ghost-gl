@@ -25,21 +25,9 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Check baked libghostty-vt matches CMakeLists.txt pin
         run: grep -q "$(cat /opt/ghostty.sha256)" CMakeLists.txt
-      - name: Debug zig cache
-        run: |
-          bash -c '
-            env | grep -i zig
-            cd /opt/ghostty-src
-            start=$(date +%s)
-            zig build --summary all -Demit-lib-vt -Dtarget=x86_64-linux-gnu -Dcpu=baseline -Doptimize=ReleaseFast
-            echo "zig build took $(( $(date +%s) - start ))s"
-          '
-          exit 1
       - name: Configure
         run: >
           cmake -S . -B build -G Ninja
-          -DFETCHCONTENT_SOURCE_DIR_GHOSTTY=/opt/ghostty-src
-          "-DGHOSTTY_ZIG_BUILD_FLAGS=-Dtarget=x86_64-linux-gnu;-Dcpu=baseline"
           -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
           -DCMAKE_CXX_COMPILER=${{ matrix.compiler }}
           -DZORDAK_WARNINGS_AS_ERRORS=ON

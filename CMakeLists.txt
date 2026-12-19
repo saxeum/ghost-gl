@@ -24,14 +24,21 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
 pkg_check_modules(FREETYPE REQUIRED IMPORTED_TARGET freetype2)
 
-# Pinned libghostty-vt 1.1.0. The Ghostty CMake wrapper builds it through Zig
-# (0.17.x; see README), so Zig must be on PATH at build time.
-include(FetchContent)
-FetchContent_Declare(ghostty
-  URL https://release.files.ghostty.org/libghostty-vt/1.1.0/libghostty-vt-1.1.0.tar.gz
-  URL_HASH SHA256=e6bc7f1299b57c74c61fbf8d8a05cc102974d0a848731dae568bb7a362eee570
-  DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
-FetchContent_MakeAvailable(ghostty)
+# Pinned libghostty-vt 1.1.0. Use an installed package when present (the CI
+# image prebuilds one); otherwise the Ghostty CMake wrapper builds it through
+# Zig (0.17.x; see README), so Zig must be on PATH at build time.
+find_package(ghostty-vt 1.1.0 CONFIG QUIET)
+if(ghostty-vt_FOUND)
+  set(GHOSTTY_VT_STATIC_TARGET ghostty-vt::ghostty-vt-static)
+else()
+  include(FetchContent)
+  FetchContent_Declare(ghostty
+    URL https://release.files.ghostty.org/libghostty-vt/1.1.0/libghostty-vt-1.1.0.tar.gz
+    URL_HASH SHA256=e6bc7f1299b57c74c61fbf8d8a05cc102974d0a848731dae568bb7a362eee570
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+  FetchContent_MakeAvailable(ghostty)
+  set(GHOSTTY_VT_STATIC_TARGET ghostty-vt-static)
+endif()
 
 configure_file(
   ${CMAKE_CURRENT_SOURCE_DIR}/assets/MonofurNerdFontMono-Regular.ttf
@@ -100,7 +107,7 @@ if(BUILD_TESTING)
       40 ${CMAKE_CURRENT_BINARY_DIR}/specimen_40.png)
 
   add_executable(zordak_vt_smoke tests/test_vt_smoke.cpp)
-  target_link_libraries(zordak_vt_smoke PRIVATE ghostty-vt-static)
+  target_link_libraries(zordak_vt_smoke PRIVATE ${GHOSTTY_VT_STATIC_TARGET})
   enable_warnings(zordak_vt_smoke)
   add_test(NAME zordak_vt_smoke COMMAND zordak_vt_smoke)
 endif()
