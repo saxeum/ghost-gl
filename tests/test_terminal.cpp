@@ -1,6 +1,7 @@
 #include "zordak/terminal.hpp"
 
-#include <iostream>
+#include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <string_view>
 
@@ -10,28 +11,23 @@ int failures = 0;
 
 void expect(bool condition, const char* what) {
   if (!condition) {
-    std::cerr << "FAIL " << what << "\n";
+    std::fprintf(stderr, "FAIL %s\n", what);
     ++failures;
   }
 }
 
-void expect_eq(const std::string& actual, const std::string& expected, const char* what) {
+void expect_eq(std::string_view actual, std::string_view expected, const char* what) {
   if (actual != expected) {
-    std::cerr << "FAIL " << what << ": expected \"" << expected << "\", got \"" << actual << "\"\n";
+    std::fprintf(stderr, "FAIL %s: expected \"%.*s\", got \"%.*s\"\n", what,
+                 static_cast<int>(expected.size()), expected.data(),
+                 static_cast<int>(actual.size()), actual.data());
     ++failures;
   }
 }
 
-void expect_eq(int actual, int expected, const char* what) {
+void expect_eq(long long actual, long long expected, const char* what) {
   if (actual != expected) {
-    std::cerr << "FAIL " << what << ": expected " << expected << ", got " << actual << "\n";
-    ++failures;
-  }
-}
-
-void expect_eq(std::size_t actual, std::size_t expected, const char* what) {
-  if (actual != expected) {
-    std::cerr << "FAIL " << what << ": expected " << expected << ", got " << actual << "\n";
+    std::fprintf(stderr, "FAIL %s: expected %lld, got %lld\n", what, expected, actual);
     ++failures;
   }
 }
@@ -49,10 +45,10 @@ void test_plain_text_and_cursor() {
   const zordak::RenderSnapshot frame = render.snapshot();
   expect_eq(frame.cols, 10, "snapshot cols");
   expect_eq(frame.rows, 3, "snapshot rows");
-  expect_eq(frame.grid.size(), 3U, "snapshot row count");
+  expect_eq(static_cast<long long>(frame.grid.size()), 3, "snapshot row count");
   expect_eq(frame.grid[0].viewport_y, 0, "first row viewport y");
   expect_eq(frame.grid[2].viewport_y, 2, "last row viewport y");
-  expect_eq(frame.grid[0].cells.size(), 10U, "row cell count");
+  expect_eq(static_cast<long long>(frame.grid[0].cells.size()), 10, "row cell count");
   expect_eq(frame.grid[0].cells[0].graphemes, "H", "cell 0 grapheme");
   expect_eq(frame.grid[0].cells[4].graphemes, "o", "cell 4 grapheme");
   expect_eq(frame.grid[0].cells[5].graphemes, "", "blank cell grapheme");
@@ -204,8 +200,8 @@ void test_scrollback_and_resize() {
   const zordak::RenderSnapshot frame = render.snapshot();
   expect_eq(frame.cols, 9, "snapshot resized cols");
   expect_eq(frame.rows, 3, "snapshot resized rows");
-  expect_eq(frame.grid.size(), 3U, "snapshot resized row count");
-  expect_eq(frame.grid[0].cells.size(), 9U, "snapshot resized cell count");
+  expect_eq(static_cast<long long>(frame.grid.size()), 3, "snapshot resized row count");
+  expect_eq(static_cast<long long>(frame.grid[0].cells.size()), 9, "snapshot resized cell count");
 
   terminal.reset();
   expect_eq(terminal.plain_text(), "", "reset clears screen");
@@ -215,6 +211,41 @@ void test_scrollback_and_resize() {
 
 }  // namespace
 
+void test_selection_formatter_unwrap() {
+  zordak::Terminal terminal(20, 3);
+  terminal.vt_write("hello world\r\nsecond line");
+  expect(!terminal.has_selection(), "no selection initially");
+  expect(terminal.selection_text().empty(), "empty selection text initially");
+  terminal.set_selection(0, 0, 4, 0);
+  expect(terminal.has_selection(), "selection is active after set_selection");
+  expect_eq(terminal.selection_text(), "hello", "selection text covers exactly the selected cells");
+  terminal.set_selection(0, 0, 5, 1, true);
+  expect(terminal.selection_text().find("second") != std::string::npos,
+         "a rectangular selection spans both rows");
+  terminal.clear_selection();
+  expect(!terminal.has_selection() && terminal.selection_text().empty(),
+         "clear_selection drops the selection");
+}
+
+void test_scrollback_viewport_offsets() {
+  zordak::Terminal terminal(5, 2);
+  terminal.vt_write("a\r\nb\r\nc\r\nd\r\ne");
+  expect_eq(static_cast<long long>(terminal.scrollback_rows()), 3,
+            "three rows scrolled into scrollback");
+
+  zordak::RenderState render;
+  render.update(terminal);
+  expect_eq(render.snapshot().grid[0].cells[0].graphemes, "d", "viewport top before scrolling");
+  terminal.scroll_viewport_delta(-1);
+  render.update(terminal);
+  expect_eq(render.snapshot().grid[0].cells[0].graphemes, "c",
+            "scrolling up one row moves the viewport");
+  terminal.scroll_viewport_delta(1);
+  render.update(terminal);
+  expect_eq(render.snapshot().grid[0].cells[0].graphemes, "d",
+            "scrolling back down returns to the live view");
+}
+
 int main() {
   test_plain_text_and_cursor();
   test_sgr_styles_and_colors();
@@ -223,11 +254,13 @@ int main() {
   test_default_cursor_style();
   test_effects_callbacks();
   test_scrollback_and_resize();
+  test_selection_formatter_unwrap();
+  test_scrollback_viewport_offsets();
 
   if (failures != 0) {
-    std::cerr << failures << " failure(s)\n";
-    return 1;
+    std::fprintf(stderr, "%d failure(s)\n", failures);
+    return EXIT_FAILURE;
   }
-  std::cout << "all terminal tests passed\n";
-  return 0;
+  std::printf("terminal: all checks passed\n");
+  return EXIT_SUCCESS;
 }

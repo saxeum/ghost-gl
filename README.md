@@ -22,8 +22,7 @@ configuration, and the user interface around it.
 
 - CMake >= 3.20, a C++20 compiler (GCC or Clang), `make`, `pkg-config`
 - SDL2 development files (`libsdl2-dev libgl1-mesa-dev pkg-config` on Ubuntu/Debian)
-- FreeType development files and libpng (for atlas/specimen test tools)
-  (`libfreetype-dev libpng-dev` on Ubuntu/Debian)
+- FreeType development files (`libfreetype-dev` on Ubuntu/Debian)
 - Zig 0.17.0 release (`minimum_zig_version = "0.17.0"` in libghostty-vt
   1.1.0; development snapshots before the release lack builtins it uses).
   `libghostty-vt` 1.1.0 is fetched at configure time by URL + SHA256 and
@@ -37,12 +36,8 @@ configuration, and the user interface around it.
 ```sh
 make             # configure + build
 make run         # open the window (logs SDL events; LOG_EVENTS=0 make run silences)
-make test        # headless tests + atlas/specimen dump checks
-make event-test  # synthetic SDL event + framebuffer test (offscreen)
-make watch-events # same synthetic event test visibly (WATCH_DELAY_MS=250 default)
-make watch-keyboard # synthetic keyboard-to-PTY watch run (WATCH_DELAY_MS=250)
-make atlas       # write build/atlas_<SIZE>.png (default SIZE=120)
-make specimen    # write build/specimen_<SPECIMEN_SIZE>.png (default 40)
+make test        # build and run the whole suite (headless + offscreen)
+make inspect SUITE=render   # run one visual suite on screen (render/input/layout/session)
 make format
 make lint
 make clean
@@ -108,23 +103,21 @@ defaults.
   foreground/background, not the 256-color palette; no Kitty graphics/images,
   hyperlinks, search, tabs/splits, IME composition UI, scrollbar handle, or
   word/line selection gestures; POSIX hosts only (Linux/macOS headers; no
-  Windows ConPTY). Specimen/atlas tools remain for font tooling even though the
-  app renders the live terminal.
+  Windows ConPTY).
 
 ## Layout
 
 ```
-CMakeLists.txt              zordak_lib + zordak + tests/tools
+CMakeLists.txt              zordak_lib + zordak + tests
 assets/MonofurNerdFontMono-{Regular,Bold,Italic}.ttf  fonts loaded at runtime
 assets/Monofur-LICENSE.txt  monofur freeware license text
-assets/README.md           font attribution, fallback chain, shaping scope
-include/zordak/text.hpp    FreeType metrics, dynamic GlyphCache, mesh API
-include/zordak/zoom.hpp    discrete zoom steps and pan-clamp helpers
+assets/README.md            font attribution, fallback chain, shaping scope
+include/zordak/text.hpp     FreeType metrics, dynamic GlyphCache
+include/zordak/zoom.hpp     discrete zoom steps
 include/zordak/terminal.hpp RAII libghostty-vt terminal + render state wrapper
 include/zordak/terminal_frame.hpp renderer-ready grid model with resolved colors
-include/zordak/specimen.hpp shared specimen text (atlas/specimen tools)
-src/text.cpp                FreeType metrics, GlyphCache, atlas packing/eviction, text layout
-src/zoom.cpp                zoom levels, pan clamp, center preservation
+src/text.cpp                FreeType metrics, GlyphCache, atlas packing/eviction
+src/zoom.cpp                zoom levels
 src/terminal.cpp            libghostty-vt C API isolation
 src/terminal_frame.cpp      snapshot -> TerminalFrame conversion
 src/pty.hpp / src/pty.cpp   POSIX PTY spawn, nonblocking I/O, resize, reaping
@@ -133,23 +126,16 @@ src/input.hpp / src/input.cpp SDL keyboard/text/mouse event mapping
 src/gl.hpp / src/gl.cpp     runtime loader for the GL functions used
 src/app.hpp / src/app.cpp   SDL window, terminal grid rendering, input, draw loop
 src/main.cpp                CLI flag parsing and main loop
-tests/test_text.cpp         headless atlas + geometry assertions
-tests/test_zoom.cpp         headless zoom step/clamp/center tests
-tests/test_terminal.cpp     headless terminal/render-state wrapper tests
-tests/test_terminal_frame.cpp headless frame conversion/style/color tests
-tests/test_window.cpp       offscreen GL grid, text, cursor pixel checks
-tests/test_pty.cpp          PTY spawn/read/write/resize/status tests
-tests/test_app_pty.cpp      offscreen app + PTY shell output/title/DSR tests
-tests/test_resize.cpp       window resize/reflow, PTY winsize, 1x1 clamp tests
-tests/test_keyboard.cpp     SDL key encoding + PTY keyboard integration tests
-tests/test_mouse.cpp        scrollback wheel, mouse tracking, focus reporting tests
-tests/test_clipboard.cpp    OSC 52, paste modes, selection, copy/paste tests
-tests/test_glyph_cache.cpp  dynamic glyph cache, eviction, Unicode render tests
-tests/test_zoom_app.cpp      Ctrl+wheel zoom, grid reflow, title, PTY winsize tests
-tests/test_config.cpp       config.toml parsing, path resolution, theme render tests
-tests/test_atlas.cpp        CLI: dumps the full atlas to PNG
-tests/test_atlas_image.cpp  CLI: reads the dumped PNG back and verifies it
-tests/test_specimen.cpp     CLI: renders the laid-out specimen sheet to PNG
+tests/harness.hpp           shared test helpers (App setup, pump, pixel probes)
+tests/test_terminal.cpp     headless: libghostty-vt wrapper + snapshots
+tests/test_frame.cpp        headless: snapshot -> frame conversion
+tests/test_glyph_cache.cpp  headless: glyph cache, faces, eviction
+tests/test_pty.cpp          headless: PTY spawn/read/write/resize/status
+tests/test_input.cpp        offscreen: key/mouse/focus encoding into a PTY child
+tests/test_render.cpp       offscreen: grid/glyph/style/cursor pixel checks
+tests/test_layout.cpp       offscreen: resize reflow, zoom, scrollback, winsize
+tests/test_session.cpp      offscreen: PTY output, DSR, paste, OSC 52, config
+tests/test_cli.cpp          end-to-end: runs the built ./zordak binary
 ```
 
 `zordak_lib` has no SDL or OpenGL dependency (it uses FreeType on the CPU), so
@@ -157,5 +143,6 @@ its tests run headless. `make` copies the font next to the executable; the
 program locates it with `SDL_GetBasePath()`. See `assets/README.md` for font
 attribution.
 
-`zordak_vt_smoke` links the pinned static `ghostty-vt-static` target and only
-creates and frees a terminal; it is the link check for libghostty-vt.
+The suite is mutation-checked: deliberate bugs (wrong paste mode, dropped
+Kitty-protocol sync, unhighlighted selection, removed 1x1 grid clamp, and so on)
+each make at least one test fail.
