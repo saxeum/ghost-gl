@@ -11,6 +11,10 @@
 
 #include "zordak/text.hpp"
 
+#include <ft2build.h>
+#include FT_FREETYPE_H
+
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -246,6 +250,109 @@ struct GammaSample {
     }
   }
   return worst;
+}
+
+// ---------------------------------------------------------------------------
+// Hinting policy (issue #52): the loading-mode comparison the chosen policy is
+// argued from. This drives FreeType directly with the same face setup the cache
+// uses (FT_Set_Pixel_Sizes at the pixel size, FT_Load_Glyph per mode) and
+// measures printable ASCII, so the numbers in README and src/text.cpp stay
+// reproducible from the repo rather than living in a throwaway probe.
+// ---------------------------------------------------------------------------
+
+/// One FreeType loading mode, named as it appears in the report.
+struct HintMode {
+  std::string_view name;
+  long flags;  ///< FT_Load_Glyph flags, including any FT_LOAD_TARGET_*.
+};
+
+/// The modes worth comparing: the chosen policy plus the alternatives the issue
+/// named. FT_LOAD_RENDER is included so "no explicit target" stays visible next
+/// to the target it actually resolves to.
+inline constexpr HintMode kHintModes[] = {
+    {"RENDER (no target)", FT_LOAD_RENDER},
+    {"TARGET_NORMAL", FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL},
+    {"TARGET_LIGHT", FT_LOAD_RENDER | FT_LOAD_TARGET_LIGHT},
+    {"TARGET_MONO", FT_LOAD_RENDER | FT_LOAD_TARGET_MONO},
+    {"NO_HINTING", FT_LOAD_RENDER | FT_LOAD_NO_HINTING},
+    {"FORCE_AUTOHINT", FT_LOAD_RENDER | FT_LOAD_FORCE_AUTOHINT},
+};
+
+struct HintStats {
+  bool ok = false;
+  std::uint64_t ink_pixels = 0;    ///< pixels with any coverage
+  std::uint64_t coverage_sum = 0;  ///< summed coverage over those pixels
+  std::uint64_t soft_pixels = 0;   ///< ink pixels in the partial-coverage band
+  int max_width = 0;
+  int max_height = 0;
+  [[nodiscard]] double mean_coverage() const {
+    return ink_pixels ? static_cast<double>(coverage_sum) / static_cast<double>(ink_pixels) : 0.0;
+  }
+  /// Share of ink pixels that are neither solid nor empty. Lower is crisper.
+  [[nodiscard]] double soft_fraction() const {
+    return ink_pixels ? static_cast<double>(soft_pixels) / static_cast<double>(ink_pixels) : 0.0;
+  }
+};
+
+/// Coverage is what the shader multiplies into alpha, so any non-zero value
+/// lights the pixel. "Soft" is the partial-coverage band in between: hinting a
+/// stem onto the pixel grid moves coverage to the extremes and out of it, which
+/// is what makes hinted text crisper.
+inline constexpr int kSoftLow = 24;
+inline constexpr int kSoftHigh = 208;
+
+[[nodiscard]] inline HintStats measure_hint_mode(const std::string& path, int pixel_size,
+                                                 const HintMode& mode, std::string& error) {
+  HintStats stats;
+  FT_Library library = nullptr;
+  if (FT_Init_FreeType(&library) != 0) {
+    error = "FreeType initialisation failed";
+    return stats;
+  }
+  FT_Face face = nullptr;
+  if (FT_New_Face(library, path.c_str(), 0, &face) != 0) {
+    error = "cannot open font: " + path;
+    FT_Done_FreeType(library);
+    return stats;
+  }
+  if (FT_Set_Pixel_Sizes(face, 0, static_cast<FT_UInt>(pixel_size)) != 0) {
+    error = "cannot set pixel size";
+    FT_Done_Face(face);
+    FT_Done_FreeType(library);
+    return stats;
+  }
+
+  for (unsigned long code = 33; code <= 126; ++code) {
+    const FT_UInt index = FT_Get_Char_Index(face, code);
+    if (index == 0) continue;
+    if (FT_Load_Glyph(face, index, static_cast<FT_Int32>(mode.flags)) != 0) continue;
+    const FT_GlyphSlot slot = face->glyph;
+    const int width = static_cast<int>(slot->bitmap.width);
+    const int height = static_cast<int>(slot->bitmap.rows);
+    stats.max_width = std::max(stats.max_width, width);
+    stats.max_height = std::max(stats.max_height, height);
+    const int pitch = slot->bitmap.pitch >= 0 ? slot->bitmap.pitch : -slot->bitmap.pitch;
+    for (int row = 0; row < height; ++row) {
+      const unsigned char* const src =
+          slot->bitmap.buffer + static_cast<std::ptrdiff_t>(row) * pitch;
+      for (int col = 0; col < width; ++col) {
+        // TARGET_MONO renders 1 bit per pixel, packed; every other mode renders
+        // one 8-bit coverage sample per pixel.
+        const int value = slot->bitmap.pixel_mode == FT_PIXEL_MODE_MONO
+                              ? ((src[col >> 3] >> (7 - (col & 7))) & 1) * 255
+                              : src[col];
+        if (value > 0) {
+          ++stats.ink_pixels;
+          stats.coverage_sum += static_cast<std::uint64_t>(value);
+          if (value >= kSoftLow && value <= kSoftHigh) ++stats.soft_pixels;
+        }
+      }
+    }
+  }
+  stats.ok = true;
+  FT_Done_Face(face);
+  FT_Done_FreeType(library);
+  return stats;
 }
 
 // ---------------------------------------------------------------------------

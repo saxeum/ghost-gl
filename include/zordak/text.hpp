@@ -71,6 +71,11 @@ class GlyphCache {
   [[nodiscard]] int line_height() const;
   [[nodiscard]] int cell_width() const;
 
+  /// The FreeType loading flags the cache rasterises glyphs with, including the
+  /// hinting target policy. Exposed so a test can assert the pipeline uses the
+  /// intended mode without duplicating the constant (issue #52).
+  [[nodiscard]] static long load_flags();
+
   [[nodiscard]] int atlas_width() const;
   [[nodiscard]] int atlas_height() const;
   [[nodiscard]] const std::vector<std::uint8_t>& atlas_pixels() const;

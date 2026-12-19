@@ -92,9 +92,10 @@ defaults.
 
 Rasterisation quality is measured rather than eyeballed. `make metrics` prints a
 report for the shipped faces: per-face metrics, ink overflow past the cell box,
-atlas packing health, summed glyph coverage, the gap between sRGB-space and
-linear-light coverage blending, and what a cache costs when a frame's working
-set does not fit the atlas.
+atlas packing health, summed glyph coverage, the FreeType loading-mode
+comparison behind the hinting policy, the gap between sRGB-space and linear-light
+coverage blending, and what a cache costs when a frame's working set does not fit
+the atlas.
 
 ```sh
 make metrics FONT=assets/MonofurNerdFontMono-Regular.ttf SIZES=12,16,24,30
@@ -103,12 +104,40 @@ make metrics FONT=assets/MonofurNerdFontMono-Regular.ttf SIZES=30 ATLAS=512
 
 Bold and Italic siblings are derived from `FONT`; pass `--bold`/`--italic` to
 override. `--json <path>` emits the same numbers machine-readably. On this tree
-at 30 px the report shows four things worth knowing:
+at 30 px the report shows five things worth knowing:
 
 - **Cross-face metrics.** The face table compares each style against Regular,
   which is the face the grid pitch is measured from. Italic reports a taller
   line height and higher ascender (32/26 vs 30/25 at 30 px), so it is flagged as
   diverging and a mixed-style row can shift an italic glyph against the grid.
+
+- **Hinting policy.** Glyphs are rasterised with an explicit FreeType target,
+  `FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL` (grayscale antialiasing with the
+  face's native hinter), rather than the bare `FT_LOAD_RENDER` that only happens
+  to mean the same thing. The report's "FreeType loading modes" table compares
+  the alternatives over printable ASCII; `soft%` is the share of ink pixels at
+  partial coverage, so lower is crisper. At 30 px:
+
+  ```
+  mode              ink   mean/ink   soft%
+  TARGET_NORMAL    9800      166.3   38.0   <- chosen
+  TARGET_LIGHT     9671      165.0   38.2
+  NO_HINTING      10001      159.1   43.3
+  TARGET_MONO      6770      255.0    0.0
+  FORCE_AUTOHINT   8764      182.2   32.3
+  ```
+
+  Hinting sharpens (unhinted stems land off the pixel grid, so `NO_HINTING` is
+  softer at every offered size); `TARGET_LIGHT` is not crisper and moves glyph
+  heights at some sizes; `TARGET_MONO` thresholds to 1-bit edges and thins the
+  strokes; `FORCE_AUTOHINT` is the *opposite* of a fallback — FreeType already
+  prefers a native hinter, so forcing the auto-hinter overrides a better hint
+  set. The policy is therefore plain `TARGET_NORMAL` at every size, with no
+  config key: the size-dependent switch the issue floated had no winner to
+  switch to, and the auto-hinter fallback for faces without native hints is
+  already what FreeType does. Rasterisation is byte-identical to the previous
+  implicit default (`make golden` confirms it), so this pins behaviour rather
+  than changing it.
 
 - **Blending space.** Glyph coverage is a linear-light quantity, so it must be
   blended in linear light: the renderer asks for an sRGB framebuffer and decodes
@@ -129,7 +158,7 @@ at 30 px the report shows four things worth knowing:
 The invariants behind those observations are checked by
 `zordak_font_quality_tests` (part of `make test`), which asserts *properties*
 (packing never collides, ink overhang stays bounded, cell metrics agree across
-faces, warm frames stay cheap) rather than exact coverage values, so a FreeType
+faces, hinting is crisper than not, warm frames stay cheap) rather than exact coverage values, so a FreeType
 or font version bump does not fail the build spuriously.
 
 For deliberate before/after comparisons of a rasterisation change there is a

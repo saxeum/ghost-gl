@@ -19,6 +19,41 @@ namespace {
 constexpr unsigned long kFirstAscii = 32;
 constexpr unsigned long kLastAscii = 126;
 
+// FreeType loading policy (issue #52). Glyphs are rasterised with an explicit
+// hinting target so the pipeline does not silently depend on FT_LOAD_TARGET_NORMAL
+// being what "no target" happens to mean.
+//
+// TARGET_NORMAL — grayscale antialiasing with the face's native hinter, falling
+// back to FreeType's auto-hinter only when the face has none — is what the
+// pipeline has always produced, and it wins the measured comparison
+// (`make metrics`, "FreeType loading modes"). Over printable ASCII at 30 px:
+//
+//   mode              ink   mean/ink   soft%
+//   TARGET_NORMAL    9800      166.3   38.0   <- chosen
+//   TARGET_LIGHT     9671      165.0   38.2
+//   NO_HINTING      10001      159.1   43.3
+//   TARGET_MONO      6770      255.0    0.0
+//   FORCE_AUTOHINT   8764      182.2   32.3
+//
+// "soft%" is the share of ink pixels at partial coverage, so lower is crisper.
+//   - Hinting sharpens: NO_HINTING is softer at every size up to ~40 px (the
+//     sizes the app offers, 12-100 px) because unhinted stems land off the pixel
+//     grid.
+//   - LIGHT is never clearly crisper and at some sizes changes glyph heights
+//     (15x26 vs 15x27 at 30 px), which on a monospace grid is a rhythm risk.
+//     There is no size at which it beats NORMAL enough to justify a size switch,
+//     so the size-dependent policy the issue floated has no present user.
+//   - MONO thresholds to 1-bit edges: 0% soft sounds crispest but it discards
+//     antialiasing entirely (mean coverage pinned to 255) and drops 30% of the
+//     ink pixels, so strokes thin and break up. Rejected.
+//   - FORCE_AUTOHINT is not a fallback but the opposite of one: FreeType already
+//     prefers a face's native hinter and uses the auto-hinter only when there is
+//     none, so forcing it overrides a better hint set, and its soft% swings
+//     either side of NORMAL by size. Left off.
+// The auto-hinter fallback for faces that ship no native hints is therefore left
+// to FreeType, which is what TARGET_NORMAL already does.
+constexpr FT_Int32 kLoadFlags = FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL;
+
 }  // namespace
 
 struct GlyphCache::Impl {
@@ -57,6 +92,7 @@ struct GlyphCache::Impl {
 
   static constexpr int kPad = 2;
   static constexpr std::size_t kMaxEntries = 4096;
+  static constexpr FT_Int32 load_flags() { return kLoadFlags; }
 
   static std::size_t idx(FontStyle style) { return static_cast<std::size_t>(style); }
 
@@ -137,7 +173,7 @@ struct GlyphCache::Impl {
     if (index == 0) {
       index = FT_Get_Char_Index(face, '?');
     }
-    if (FT_Load_Glyph(face, index, FT_LOAD_RENDER) != 0) {
+    if (FT_Load_Glyph(face, index, kLoadFlags) != 0) {
       return false;
     }
     const FT_GlyphSlot slot = face->glyph;
@@ -392,7 +428,9 @@ bool GlyphCache::init(const FontFacePaths& paths, int pixel_size, int atlas_size
   next->line_height = static_cast<int>((regular->size->metrics.height + 63) >> 6);
   next->cell_width = 0;
   for (unsigned long code = kFirstAscii; code <= kLastAscii; ++code) {
-    if (FT_Load_Char(regular, code, FT_LOAD_DEFAULT) != 0) continue;
+    // Advance is measured with the same hinting target the glyphs use: hinting
+    // can move the advance, and the grid pitch must match what is drawn.
+    if (FT_Load_Char(regular, code, FT_LOAD_DEFAULT | FT_LOAD_TARGET_NORMAL) != 0) continue;
     const int advance = static_cast<int>((regular->glyph->advance.x + 32) >> 6);
     next->cell_width = std::max(next->cell_width, advance);
   }
@@ -448,6 +486,8 @@ const Glyph* GlyphCache::find(std::string_view graphemes, FontStyle style) const
   auto it = impl_->entries.find(key);
   return it == impl_->entries.end() ? nullptr : &it->second.glyph;
 }
+
+long GlyphCache::load_flags() { return static_cast<long>(Impl::load_flags()); }
 
 int GlyphCache::pixel_size() const { return impl_->pixel_size; }
 int GlyphCache::ascent() const { return impl_->ascent; }
