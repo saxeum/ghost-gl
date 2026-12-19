@@ -62,6 +62,7 @@ src/text.cpp                glyph baking, shelf packing, metrics, layout, UVs
 src/zoom.cpp                zoom levels, pan clamp, center preservation
 src/terminal.cpp            libghostty-vt C API isolation
 src/terminal_frame.cpp      snapshot -> TerminalFrame conversion
+src/pty.hpp / src/pty.cpp   POSIX PTY spawn, nonblocking I/O, resize, reaping
 src/gl.hpp / src/gl.cpp     runtime loader for the GL functions used
 src/app.hpp / src/app.cpp   SDL window, terminal grid rendering, input, draw loop
 src/main.cpp                CLI flag parsing and main loop
@@ -70,6 +71,7 @@ tests/test_zoom.cpp         headless zoom step/clamp/center tests
 tests/test_terminal.cpp     headless terminal/render-state wrapper tests
 tests/test_terminal_frame.cpp headless frame conversion/style/color tests
 tests/test_window.cpp       offscreen GL grid, text, cursor pixel checks
+tests/test_pty.cpp          PTY spawn/read/write/resize/status tests
 tests/test_atlas.cpp        CLI: dumps the full atlas to PNG
 tests/test_atlas_image.cpp  CLI: reads the dumped PNG back and verifies it
 tests/test_specimen.cpp     CLI: renders the laid-out specimen sheet to PNG

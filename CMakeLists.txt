@@ -45,9 +45,13 @@ configure_file(
   ${CMAKE_CURRENT_BINARY_DIR}/MonofurNerdFontMono-Regular.ttf
   COPYONLY)
 
-add_library(zordak_lib src/text.cpp src/zoom.cpp src/terminal.cpp src/terminal_frame.cpp)
+add_library(zordak_lib src/text.cpp src/zoom.cpp src/terminal.cpp src/terminal_frame.cpp
+                       src/pty.cpp)
 target_include_directories(zordak_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(zordak_lib PRIVATE PkgConfig::FREETYPE ${GHOSTTY_VT_STATIC_TARGET})
+if(UNIX AND NOT APPLE)
+  target_link_libraries(zordak_lib PRIVATE util)
+endif()
 enable_warnings(zordak_lib)
 
 add_library(zordak_app_lib STATIC src/app.cpp src/gl.cpp)
@@ -120,6 +124,13 @@ if(BUILD_TESTING)
   target_link_libraries(zordak_terminal_frame_tests PRIVATE zordak_lib)
   enable_warnings(zordak_terminal_frame_tests)
   add_test(NAME zordak_terminal_frame_tests COMMAND zordak_terminal_frame_tests)
+
+  add_executable(zordak_pty_tests tests/test_pty.cpp)
+  target_link_libraries(zordak_pty_tests PRIVATE zordak_lib)
+  target_include_directories(zordak_pty_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  enable_warnings(zordak_pty_tests)
+  add_test(NAME zordak_pty_tests COMMAND zordak_pty_tests)
+  set_tests_properties(zordak_pty_tests PROPERTIES TIMEOUT 30)
 endif()
 
 install(TARGETS zordak RUNTIME DESTINATION bin)
