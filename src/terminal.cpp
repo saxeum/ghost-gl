@@ -70,6 +70,20 @@ Style to_style(GhosttyStyle style) {
   return out;
 }
 
+CellWidth to_cell_width(GhosttyCellWide wide) {
+  switch (wide) {
+    case GHOSTTY_CELL_WIDE_WIDE:
+      return CellWidth::Wide;
+    case GHOSTTY_CELL_WIDE_SPACER_TAIL:
+      return CellWidth::SpacerTail;
+    case GHOSTTY_CELL_WIDE_SPACER_HEAD:
+      return CellWidth::SpacerHead;
+    case GHOSTTY_CELL_WIDE_NARROW:
+    default:
+      return CellWidth::Narrow;
+  }
+}
+
 CursorStyle to_cursor_style(GhosttyCursorStyle style) {
   switch (style) {
     case GHOSTTY_CURSOR_STYLE_BAR:
@@ -271,6 +285,13 @@ RenderSnapshot RenderState::snapshot() const {
                                                GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, &style),
             "render_state_row_cells_get(style)");
       cell.style = to_style(style);
+      GhosttyCell raw = 0;
+      check(ghostty_render_state_row_cells_get(impl_->cells,
+                                               GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, &raw),
+            "render_state_row_cells_get(raw)");
+      GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
+      check(ghostty_cell_get(raw, GHOSTTY_CELL_DATA_WIDE, &wide), "ghostty_cell_get(wide)");
+      cell.width = to_cell_width(wide);
       bool selected = false;
       check(ghostty_render_state_row_cells_get(
                 impl_->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_SELECTED, &selected),
