@@ -298,6 +298,17 @@ inline void send_mouse_button(zordak::App& app, Uint32 type, Uint8 button, int x
   send_event(app, event, "mouse button handled");
 }
 
+/// Sends a mouse motion event. `button_mask` is the SDL button mask held during
+/// the move (e.g. `SDL_BUTTON_LMASK` for a drag), matching what SDL reports.
+inline void send_mouse_motion(zordak::App& app, int x, int y, Uint32 button_mask = 0) {
+  SDL_Event event{};
+  event.type = SDL_MOUSEMOTION;
+  event.motion.x = x;
+  event.motion.y = y;
+  event.motion.state = button_mask;
+  send_event(app, event, "mouse motion handled");
+}
+
 inline void send_wheel(zordak::App& app, int x, int y, int mouse_x = 0, int mouse_y = 0) {
   SDL_Event event{};
   event.type = SDL_MOUSEWHEEL;

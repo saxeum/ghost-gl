@@ -287,6 +287,54 @@ void mouse_tracking_and_focus_reach_the_child() {
   app.shutdown();
 }
 
+void drag_motion_reaches_button_tracking_child() {
+  // Regression: under DECSET 1002 (button-event tracking, as vim/nvim use) the
+  // child only acts on motion events that carry the held button. Sending motion
+  // with no button made the encoder drop every mid-drag move, so a selection
+  // only appeared after the button was released.
+  constexpr std::string_view kPress = "1b5b3c303b323b324d";      // ESC[<0;2;2M
+  constexpr std::string_view kMotion1 = "1b5b3c33323b343b324d";  // ESC[<32;4;2M
+  constexpr std::string_view kMotion2 = "1b5b3c33323b353b324d";  // ESC[<32;5;2M
+  constexpr std::string_view kMotion3 = "1b5b3c33323b363b324d";  // ESC[<32;6;2M
+  constexpr std::string_view kRelease = "1b5b3c303b363b326d";    // ESC[<0;6;2m
+  constexpr std::size_t kTotal = hex_len(kPress) + hex_len(kMotion1) + hex_len(kMotion2) +
+                                 hex_len(kMotion3) + hex_len(kRelease);
+
+  zordak::App app;
+  test::AppSpec spec;
+  // Wide enough that the child's hex dump stays on one grid line (no wrap).
+  spec.width = 2400;
+  spec.height = 600;
+  spec.command = {"/bin/sh", "-c",
+                  "stty -icanon -echo min 1 time 0; "
+                  "printf '\\033[?1002h\\033[?1006hREADY'; "
+                  "dd bs=1 count=" +
+                      std::to_string(kTotal) +
+                      " 2>/dev/null | od -An -v -tx1 | tr -d ' \\n'; printf END"};
+  if (!test::init_app(app, spec, "button tracking drag app")) return;
+
+  std::string error;
+  test::expect(test::pump_until_text(app, "READY", error), "button-tracking child is ready");
+
+  // Cell metrics at 1200x600 are 15x30: pixel (25,45) is cell (1,1) -> 1-based (2,2).
+  test::send_mouse_button(app, SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT, 25, 45);
+  test::send_mouse_motion(app, 45, 45, SDL_BUTTON_LMASK);
+  test::send_mouse_motion(app, 65, 45, SDL_BUTTON_LMASK);
+  test::send_mouse_motion(app, 85, 45, SDL_BUTTON_LMASK);
+  test::send_mouse_button(app, SDL_MOUSEBUTTONUP, SDL_BUTTON_LEFT, 85, 45);
+
+  const bool done = test::pump_until_text(app, "END", error);
+  test::expect(done, "drag child received its byte budget");
+  const std::string text = app.terminal_text();
+  test::expect(text.find(std::string(kPress)) != std::string::npos, "left press SGR encoded");
+  test::expect(text.find(std::string(kMotion1)) != std::string::npos,
+               "first drag motion reports the held button (motion bit set)");
+  test::expect(text.find(std::string(kMotion2)) != std::string::npos, "second drag motion sent");
+  test::expect(text.find(std::string(kMotion3)) != std::string::npos, "third drag motion sent");
+  test::expect(text.find(std::string(kRelease)) != std::string::npos, "left release SGR encoded");
+  app.shutdown();
+}
+
 void alternate_scroll_sends_cursor_keys() {
   constexpr std::string_view kArrows = "1b5b411b5b42";  // ESC[A ESC[B
   zordak::App app;
@@ -386,6 +434,7 @@ int main() {
   shortcuts_and_mapping_helpers();
   typed_text_reaches_the_child();
   mouse_tracking_and_focus_reach_the_child();
+  drag_motion_reaches_button_tracking_child();
   alternate_scroll_sends_cursor_keys();
   wheel_on_alternate_screen_without_1007_sends_no_cursor_keys();
   kitty_protocol_is_negotiated_with_the_child();
