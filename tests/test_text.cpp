@@ -76,9 +76,8 @@ int main() {
   // A missing font file fails cleanly.
   zordak::Mesh missing;
   std::string missing_error;
-  expect(
-      !zordak::build_text("/definitely/missing/font.ttf", "Hi", 40, 10, missing, missing_error),
-      "missing font fails");
+  expect(!zordak::build_text("/definitely/missing/font.ttf", "Hi", 40, 10, missing, missing_error),
+         "missing font fails");
   expect(!missing_error.empty(), "missing font sets error");
 
   if (failures == 0) {

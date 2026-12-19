@@ -7,9 +7,9 @@
 #include <string_view>
 #include <utility>
 
+#include "gl.hpp"
 #include "zordak/specimen.hpp"
 #include "zordak/zoom.hpp"
-#include "gl.hpp"
 
 namespace zordak {
 namespace {

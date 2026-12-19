@@ -1,6 +1,6 @@
+#include "png_write.hpp"
 #include "zordak/specimen.hpp"
 #include "zordak/text.hpp"
-#include "png_write.hpp"
 
 #include <algorithm>
 #include <charconv>

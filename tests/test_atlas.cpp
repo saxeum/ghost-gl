@@ -1,5 +1,5 @@
-#include "zordak/text.hpp"
 #include "png_write.hpp"
+#include "zordak/text.hpp"
 
 #include <charconv>
 #include <cstdint>

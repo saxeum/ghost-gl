@@ -15,6 +15,9 @@ renderer, and the user interface around it.
 - SDL2 development files (`libsdl2-dev libgl1-mesa-dev pkg-config` on Ubuntu/Debian)
 - FreeType development files and libpng (for atlas/specimen test tools)
   (`libfreetype-dev libpng-dev` on Ubuntu/Debian)
+- Zig 0.17.x (`minimum_zig_version = "0.17.0"` in libghostty-vt 1.1.0).
+  `libghostty-vt` 1.1.0 is fetched at configure time by URL + SHA256 and
+  built through its CMake wrapper with `zig build`, so Zig must be on `PATH`.
 - `clang-format` and `clang-tidy` for `make format` / `make lint`
 
 ## Usage
@@ -70,3 +73,6 @@ tests/test_specimen.cpp     CLI: renders the laid-out specimen sheet to PNG
 its tests run headless. `make` copies the font next to the executable; the
 program locates it with `SDL_GetBasePath()`. See `assets/README.md` for font
 attribution.
+
+`zordak_vt_smoke` links the pinned static `ghostty-vt-static` target and only
+creates and frees a terminal; it is the link check for libghostty-vt.
