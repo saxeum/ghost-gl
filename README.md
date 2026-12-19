@@ -15,7 +15,8 @@ renderer, and the user interface around it.
 - SDL2 development files (`libsdl2-dev libgl1-mesa-dev pkg-config` on Ubuntu/Debian)
 - FreeType development files and libpng (for atlas/specimen test tools)
   (`libfreetype-dev libpng-dev` on Ubuntu/Debian)
-- Zig 0.17.x (`minimum_zig_version = "0.17.0"` in libghostty-vt 1.1.0).
+- Zig 0.17.0 release (`minimum_zig_version = "0.17.0"` in libghostty-vt
+  1.1.0; development snapshots before the release lack builtins it uses).
   `libghostty-vt` 1.1.0 is fetched at configure time by URL + SHA256 and
   built through its CMake wrapper with `zig build`, so Zig must be on `PATH`.
 - `clang-format` and `clang-tidy` for `make format` / `make lint`
