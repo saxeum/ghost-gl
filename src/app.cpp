@@ -457,18 +457,14 @@ void App::shutdown() {
 }
 
 bool App::load_font(int font_px, std::string& error) {
-  if (!build_font_atlas(font_path_, font_px, font_, error)) {
+  if (!font_.init(font_path_, font_px, 2048, error)) {
     return false;
   }
   font_px_ = font_px;
-  // Glyph packing starts at kPad, so the top-left texel is unused padding.
-  // Make it opaque so background quads can sample alpha 1 from it.
-  if (!font_.atlas.pixels.empty()) {
-    font_.atlas.pixels[0] = 255;
-  }
   gl::BindTexture(GL_TEXTURE_2D, atlas_texture_);
-  gl::TexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(GL_R8), font_.atlas.width, font_.atlas.height,
-                 0, GL_RED, GL_UNSIGNED_BYTE, font_.atlas.pixels.data());
+  gl::TexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(GL_R8), font_.atlas_width(),
+                 font_.atlas_height(), 0, GL_RED, GL_UNSIGNED_BYTE, font_.atlas_pixels().data());
+  font_.clear_atlas_dirty();
   return true;
 }
 
@@ -665,6 +661,12 @@ void App::refresh_frame() {
   cursor_col_ = frame_.cursor.viewport_has_value ? static_cast<int>(frame_.cursor.x) : -1;
   cursor_row_ = frame_.cursor.viewport_has_value ? static_cast<int>(frame_.cursor.y) : -1;
   build_vertices();
+  if (font_.atlas_dirty()) {
+    gl::BindTexture(GL_TEXTURE_2D, atlas_texture_);
+    gl::TexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(GL_R8), font_.atlas_width(),
+                   font_.atlas_height(), 0, GL_RED, GL_UNSIGNED_BYTE, font_.atlas_pixels().data());
+    font_.clear_atlas_dirty();
+  }
   upload_vertices();
   grid_dirty_ = false;
 }
@@ -675,10 +677,10 @@ bool App::sync_grid(int font_px, int drawable_width, int drawable_height, std::s
       return false;
     }
   }
-  const int new_cols = std::max(1, drawable_width / std::max(1, font_.cell_width));
-  const int new_rows = std::max(1, drawable_height / std::max(1, font_.line_height));
-  const int new_cell_w = font_.cell_width;
-  const int new_cell_h = font_.line_height;
+  const int new_cols = std::max(1, drawable_width / std::max(1, font_.cell_width()));
+  const int new_rows = std::max(1, drawable_height / std::max(1, font_.line_height()));
+  const int new_cell_w = font_.cell_width();
+  const int new_cell_h = font_.line_height();
   const auto ucols = static_cast<std::uint16_t>(new_cols);
   const auto urows = static_cast<std::uint16_t>(new_rows);
   const auto pixel_width =
@@ -747,11 +749,30 @@ bool App::sync_grid(int font_px, int drawable_width, int drawable_height, std::s
 
 void App::build_vertices() {
   vertices_.clear();
-  if (font_.atlas.width <= 0 || font_.atlas.height <= 0 || frame_.grid.empty()) {
+  if (font_.atlas_width() <= 0 || font_.atlas_height() <= 0 || frame_.grid.empty()) {
     return;
   }
-  const auto atlas_w = static_cast<float>(font_.atlas.width);
-  const auto atlas_h = static_cast<float>(font_.atlas.height);
+  font_.begin_frame();
+
+  // Pre-pass: rasterise/pin every glyph needed by this frame before building
+  // quads, so any atlas eviction/repack cannot invalidate UVs built earlier.
+  for (const FrameRow& row : frame_.grid) {
+    if (row.viewport_y < 0 || row.viewport_y >= rows_) {
+      continue;
+    }
+    const int row_cols = std::min(cols_, static_cast<int>(row.cells.size()));
+    for (int col = 0; col < row_cols; ++col) {
+      const FrameCell& cell = row.cells[static_cast<std::size_t>(col)];
+      if (cell.style.invisible || cell.graphemes.empty() || cell.width == CellWidth::SpacerTail ||
+          cell.width == CellWidth::SpacerHead) {
+        continue;
+      }
+      (void)font_.glyph(cell.graphemes);
+    }
+  }
+
+  const auto atlas_w = static_cast<float>(font_.atlas_width());
+  const auto atlas_h = static_cast<float>(font_.atlas_height());
   const float solid_u = 0.5f / atlas_w;
   const float solid_v = 0.5f / atlas_h;
   const Color cursor_color = frame_.colors.cursor.value_or(frame_.colors.foreground);
@@ -801,46 +822,43 @@ void App::build_vertices() {
         push_solid(vertices_, x0, py0, x1, py1, solid_u, solid_v, cursor_color);
       }
 
-      if (cell.width == CellWidth::Narrow && !cell.style.invisible) {
-        // ASCII glyph quads, with a second offset pass for synthetic bold and
-        // a top shear for italic.
-        if (cell.graphemes.size() == 1) {
-          const auto code = static_cast<unsigned char>(cell.graphemes[0]);
-          if (code >= static_cast<unsigned char>(kFirstAscii) &&
-              code <= static_cast<unsigned char>(kLastAscii)) {
-            const Glyph& glyph =
-                font_
-                    .glyphs[static_cast<std::size_t>(code) - static_cast<std::size_t>(kFirstAscii)];
-            if (glyph.width > 0 && glyph.height > 0) {
-              const float gx0 = x0 + static_cast<float>(glyph.bitmap_left);
-              const float gy0 = py0 + static_cast<float>(font_.ascent - glyph.bitmap_top);
-              const float gx1 = gx0 + static_cast<float>(glyph.width);
-              const float gy1 = gy0 + static_cast<float>(glyph.height);
-              const float u0 = static_cast<float>(glyph.atlas_x) / atlas_w;
-              const float v0 = static_cast<float>(glyph.atlas_y) / atlas_h;
-              const float u1 = static_cast<float>(glyph.atlas_x + glyph.width) / atlas_w;
-              const float v1 = static_cast<float>(glyph.atlas_y + glyph.height) / atlas_h;
-              const float slant = cell.style.italic ? italic_slant : 0.0f;
-              push_quad(vertices_, gx0, gy0, gx1, gy1, u0, v0, u1, v1, glyph_color, slant);
-              if (cell.style.bold) {
-                push_quad(vertices_, gx0 + bold_offset, gy0, gx1 + bold_offset, gy1, u0, v0, u1, v1,
-                          glyph_color, slant);
-              }
+      if (cell.width != CellWidth::SpacerTail && cell.width != CellWidth::SpacerHead &&
+          !cell.style.invisible) {
+        // Unicode grapheme quads, with a second offset pass for synthetic bold
+        // and a top shear for italic.
+        if (!cell.graphemes.empty()) {
+          const Glyph* glyph = font_.find(cell.graphemes);
+          if (glyph != nullptr && glyph->width > 0 && glyph->height > 0) {
+            const float gx0 = x0 + static_cast<float>(glyph->bitmap_left);
+            const float gy0 = py0 + static_cast<float>(font_.ascent() - glyph->bitmap_top);
+            const float gx1 = gx0 + static_cast<float>(glyph->width);
+            const float gy1 = gy0 + static_cast<float>(glyph->height);
+            const float u0 = static_cast<float>(glyph->atlas_x) / atlas_w;
+            const float v0 = static_cast<float>(glyph->atlas_y) / atlas_h;
+            const float u1 = static_cast<float>(glyph->atlas_x + glyph->width) / atlas_w;
+            const float v1 = static_cast<float>(glyph->atlas_y + glyph->height) / atlas_h;
+            const float slant = cell.style.italic ? italic_slant : 0.0f;
+            push_quad(vertices_, gx0, gy0, gx1, gy1, u0, v0, u1, v1, glyph_color, slant);
+            if (cell.style.bold) {
+              push_quad(vertices_, gx0 + bold_offset, gy0, gx1 + bold_offset, gy1, u0, v0, u1, v1,
+                        glyph_color, slant);
             }
           }
         }
 
-        // Decorations span the full cell width so blank styled cells show them.
-        const float baseline = py0 + static_cast<float>(font_.ascent);
-        if (cell.style.underline != UnderlineStyle::None) {
-          push_underline(vertices_, cell.style.underline, x0, x1, py0, py1, baseline,
-                         decoration_thickness, solid_u, solid_v,
-                         block_cursor ? cell_bg : cell.underline);
-        }
-        if (cell.style.strikethrough) {
-          const float sy = py0 + static_cast<float>(cell_h_) * 0.5f - decoration_thickness * 0.5f;
-          push_solid(vertices_, x0, sy, x1, sy + decoration_thickness, solid_u, solid_v,
-                     glyph_color);
+        if (cell.width == CellWidth::Narrow) {
+          // Decorations span the full cell width so blank styled cells show them.
+          const float baseline = py0 + static_cast<float>(font_.ascent());
+          if (cell.style.underline != UnderlineStyle::None) {
+            push_underline(vertices_, cell.style.underline, x0, x1, py0, py1, baseline,
+                           decoration_thickness, solid_u, solid_v,
+                           block_cursor ? cell_bg : cell.underline);
+          }
+          if (cell.style.strikethrough) {
+            const float sy = py0 + static_cast<float>(cell_h_) * 0.5f - decoration_thickness * 0.5f;
+            push_solid(vertices_, x0, sy, x1, sy + decoration_thickness, solid_u, solid_v,
+                       glyph_color);
+          }
         }
       }
 

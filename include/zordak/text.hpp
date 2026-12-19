@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -57,6 +58,54 @@ struct FontAtlas {
   /// Monospace cell advance in pixels (maximum printable glyph advance).
   int cell_width = 0;
   std::array<Glyph, kAsciiGlyphCount> glyphs{};
+};
+
+/// On-demand glyph atlas cache keyed by UTF-8 grapheme cluster. Rasterises
+/// with FreeType at one pixel size, packs into a bounded single-channel atlas,
+/// and evicts least-recently-used entries from earlier frames when full.
+class GlyphCache {
+ public:
+  GlyphCache();
+  ~GlyphCache();
+
+  GlyphCache(GlyphCache&&) noexcept;
+  GlyphCache& operator=(GlyphCache&&) noexcept;
+  GlyphCache(const GlyphCache&) = delete;
+  GlyphCache& operator=(const GlyphCache&) = delete;
+
+  /// Opens the font and initialises a square atlas (`atlas_size` x `atlas_size`).
+  [[nodiscard]] bool init(const std::string& font_path, int pixel_size, int atlas_size,
+                          std::string& error);
+
+  /// Marks the start of a frame; glyphs looked up before the next begin_frame
+  /// are pinned (not evicted/repacked) during this frame.
+  void begin_frame();
+
+  /// Returns the cached glyph for a UTF-8 grapheme cluster, rasterising it on
+  /// demand (and evicting old entries if the atlas is full).
+  [[nodiscard]] const Glyph& glyph(std::string_view graphemes);
+
+  /// Looks up a glyph without rasterising; returns nullptr when not cached.
+  [[nodiscard]] const Glyph* find(std::string_view graphemes) const;
+
+  [[nodiscard]] int pixel_size() const;
+  [[nodiscard]] int ascent() const;
+  [[nodiscard]] int line_height() const;
+  [[nodiscard]] int cell_width() const;
+
+  [[nodiscard]] int atlas_width() const;
+  [[nodiscard]] int atlas_height() const;
+  [[nodiscard]] const std::vector<std::uint8_t>& atlas_pixels() const;
+  [[nodiscard]] bool atlas_dirty() const;
+  void clear_atlas_dirty();
+
+  [[nodiscard]] std::size_t glyph_count() const;
+  [[nodiscard]] std::size_t rasterize_count() const;
+  [[nodiscard]] std::size_t eviction_count() const;
+
+ private:
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
 };
 
 /// Loads a TrueType/OpenType font with FreeType and bakes printable ASCII
