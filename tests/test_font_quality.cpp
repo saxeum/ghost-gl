@@ -1,12 +1,15 @@
 // Invariants that must survive any rasterisation change: packing health,
-// cell containment, cross-face metric consistency, and the shape of the
-// gamma-blending error the renderer currently has.
+// cell containment, cross-face metric consistency, the FreeType hinting policy,
+// and the shape of the gap between the two coverage-blending spaces.
 //
 // These assert *properties*, never exact coverage values, so a FreeType or font
 // version bump does not fail CI spuriously. Exact-value comparisons live in the
 // on-demand golden check (tools/font_quality_golden.cpp).
 
 #include "font_quality.hpp"
+
+#include <ft2build.h>
+#include FT_FREETYPE_H
 
 #include <cstdint>
 #include <cstdio>
@@ -121,6 +124,45 @@ void test_face_metrics_are_consistent() {
          "italic ascent divergence stays small until #53 fixes it");
 }
 
+/// The pipeline must rasterise with the hinting policy the README and
+/// src/text.cpp argue for, not with whatever "no target" happens to mean. The
+/// cache exposes its flags so this cannot drift from the code it describes.
+void test_hinting_policy_is_the_measured_choice() {
+  const long flags = zordak::GlyphCache::load_flags();
+  expect((flags & FT_LOAD_RENDER) != 0, "glyphs are loaded rendered");
+  // FT_LOAD_TARGET_NORMAL is 0 (FT_RENDER_MODE_NORMAL), so it cannot be tested
+  // with a bitmask: extract the target field the way FreeType does and compare
+  // it to the render mode the policy chose.
+  expect(FT_LOAD_TARGET_MODE(flags) == FT_RENDER_MODE_NORMAL,
+         "the hinting target is TARGET_NORMAL (see src/text.cpp for the comparison)");
+  expect((flags & FT_LOAD_NO_HINTING) == 0, "hinting is on");
+  expect((flags & FT_LOAD_FORCE_AUTOHINT) == 0,
+         "the native hinter is preferred (FORCE_AUTOHINT would override it)");
+}
+
+/// The claim behind the policy is measurable: hinting at the sizes the app
+/// offers produces crisper text (fewer partial-coverage pixels) than not
+/// hinting, and the comparison harness agrees with the chosen mode.
+void test_hinting_is_crisper_than_no_hinting() {
+  std::string error;
+  const font_quality::HintMode normal{"TARGET_NORMAL", FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL};
+  const font_quality::HintMode none{"NO_HINTING", FT_LOAD_RENDER | FT_LOAD_NO_HINTING};
+  // 12 and 30 px are the small end (where hinting matters most) and the app's
+  // default. The relationship holds across the whole offered range; asserting
+  // two sizes keeps the test quick and the failure legible.
+  for (int px : {12, 30}) {
+    const font_quality::HintStats hinted =
+        font_quality::measure_hint_mode(kRegular, px, normal, error);
+    const font_quality::HintStats plain =
+        font_quality::measure_hint_mode(kRegular, px, none, error);
+    expect(hinted.ok && plain.ok, "both hinting modes rasterise");
+    if (!hinted.ok || !plain.ok) continue;
+    expect(hinted.ink_pixels > 0, "the hinted run produces ink");
+    expect(hinted.soft_fraction() < plain.soft_fraction(),
+           "TARGET_NORMAL leaves fewer partial-coverage pixels than NO_HINTING");
+  }
+}
+
 void test_blending_spaces_diverge_only_in_the_middle() {
   // The two blending spaces agree at 0 and 255 coverage — which is why solid
   // cells (backgrounds, the cursor block, decorations) are unaffected by the
@@ -159,6 +201,8 @@ int main() {
   test_packing_never_collides();
   test_ink_stays_near_its_cell();
   test_face_metrics_are_consistent();
+  test_hinting_policy_is_the_measured_choice();
+  test_hinting_is_crisper_than_no_hinting();
   test_blending_spaces_diverge_only_in_the_middle();
   test_cache_holds_a_frame_working_set();
   if (failures != 0) {

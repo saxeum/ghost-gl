@@ -102,6 +102,8 @@ if(BUILD_TESTING)
   # deliberately asserting properties rather than exact coverage values.
   zordak_test(zordak_font_quality_tests test_font_quality.cpp zordak_lib)
   target_include_directories(zordak_font_quality_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  # font_quality.hpp drives FreeType directly for the hinting-mode comparison.
+  target_link_libraries(zordak_font_quality_tests PRIVATE PkgConfig::FREETYPE)
   target_compile_definitions(zordak_font_quality_tests PRIVATE
     ZORDAK_TEST_FONT="${CMAKE_CURRENT_SOURCE_DIR}/assets/MonofurNerdFontMono-Regular.ttf"
     ZORDAK_TEST_FONT_BOLD="${CMAKE_CURRENT_SOURCE_DIR}/assets/MonofurNerdFontMono-Bold.ttf"
@@ -113,6 +115,7 @@ if(BUILD_TESTING)
   # The pixel tests reuse the font-quality measurement helpers (tests/) to
   # compare rendered mid-coverage pixels against the glyph's coverage.
   target_include_directories(zordak_render_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  target_link_libraries(zordak_render_tests PRIVATE PkgConfig::FREETYPE)
   zordak_test(zordak_layout_tests test_layout.cpp zordak_app_lib offscreen)
   zordak_test(zordak_session_tests test_session.cpp zordak_app_lib offscreen)
 
@@ -128,12 +131,12 @@ endif()
 # README "Font quality"). font_metrics is safe to run anywhere; the golden tool
 # is for deliberate before/after comparisons.
 add_executable(font_metrics tools/font_metrics.cpp)
-target_link_libraries(font_metrics PRIVATE zordak_lib)
+target_link_libraries(font_metrics PRIVATE zordak_lib PkgConfig::FREETYPE)
 target_include_directories(font_metrics PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 enable_warnings(font_metrics)
 
 add_executable(font_quality_golden tools/font_quality_golden.cpp)
-target_link_libraries(font_quality_golden PRIVATE zordak_lib)
+target_link_libraries(font_quality_golden PRIVATE zordak_lib PkgConfig::FREETYPE)
 target_include_directories(font_quality_golden PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 enable_warnings(font_quality_golden)
 

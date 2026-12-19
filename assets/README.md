@@ -28,6 +28,16 @@ changes:
   packed glyphs never share atlas pixels. `make metrics` reports this as
   "overlapping glyph pairs"; it must stay 0.
 
+## Hinting policy
+
+Glyphs are rasterised with `FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL`: grayscale
+antialiasing with the face's native hinter, and FreeType's auto-hinter as the
+fallback when a face ships no native hints. That is what the previous bare
+`FT_LOAD_RENDER` resolved to, now pinned explicitly so the pipeline cannot drift
+with a FreeType default. `make metrics` prints the loading-mode comparison this
+is chosen from (see README "Font quality"); the decision and its measured
+rationale are in the comment on `kLoadFlags` in `src/text.cpp`.
+
 ## Blending space
 
 Antialiasing coverage is a *linear-light* quantity, so the renderer blends it in

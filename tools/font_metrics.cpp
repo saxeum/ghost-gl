@@ -2,9 +2,10 @@
 //
 // Reports, for the shipped faces and a range of pixel sizes: per-face metrics,
 // ink overflow past the cell box, atlas packing health (overlaps and neighbour
-// gaps), summed glyph coverage, the gap between the sRGB-space and linear-light
-// blending of coverage (the bug fixed in #51), and what a cache costs when a
-// frame's working set does not fit the atlas.
+// gaps), summed glyph coverage, the FreeType loading-mode comparison behind the
+// hinting policy (#52), the gap between the sRGB-space and linear-light blending
+// of coverage (the bug fixed in #51), and what a cache costs when a frame's
+// working set does not fit the atlas.
 //
 // The numbers this prints are the measurements the font-quality epic cites. It
 // reads the pipeline through its public API and never mutates anything.
@@ -182,6 +183,31 @@ void print_gamma() {
   }
 }
 
+void print_hinting(const Options& opts) {
+  std::printf("\n== FreeType loading modes over printable ASCII (issue #52) ==\n");
+  std::printf(
+      "(ink = pixels with any coverage; mean/ink = average coverage on those pixels; soft%% =\n"
+      " share that is partial coverage; the chosen policy is TARGET_NORMAL, see src/text.cpp)\n");
+  std::printf("%-6s %-19s %9s %10s %8s %8s\n", "px", "mode", "ink", "mean/ink", "soft%", "maxdim");
+  for (int px : opts.sizes) {
+    for (const font_quality::HintMode& mode : font_quality::kHintModes) {
+      std::string error;
+      const font_quality::HintStats st =
+          font_quality::measure_hint_mode(opts.font, px, mode, error);
+      if (!st.ok) {
+        std::printf("%-6d %-19s  failed: %s\n", px, std::string(mode.name).c_str(), error.c_str());
+        continue;
+      }
+      char maxdim[16];
+      std::snprintf(maxdim, sizeof(maxdim), "%dx%d", st.max_width, st.max_height);
+      std::printf("%-6d %-19s %9llu %10.1f %7.1f%% %8s\n", px, std::string(mode.name).c_str(),
+                  static_cast<unsigned long long>(st.ink_pixels), st.mean_coverage(),
+                  st.soft_fraction() * 100.0, maxdim);
+    }
+    std::printf("\n");
+  }
+}
+
 void print_overflow(const Options& opts) {
   std::printf("\n== ink overflow past the cell box at %d px ==\n", opts.sizes.front());
   zordak::GlyphCache cache;
@@ -280,6 +306,18 @@ void write_json(const Options& opts) {
   out << R"(  "pixel_size": )" << opts.sizes.front() << R"(,)" << '\n';
   out << R"(  "metrics": {"ascent": )" << m.ascent << R"(, "line_height": )" << m.line_height
       << R"(, "cell_width": )" << m.cell_width << R"(},)" << '\n';
+  // The hinting-policy comparison, machine-readable: the chosen mode first, then
+  // the alternatives, so a caller can diff one loading choice against the rest.
+  out << R"(  "hinting": [)" << '\n';
+  for (const font_quality::HintMode& mode : font_quality::kHintModes) {
+    std::string hint_error;
+    const font_quality::HintStats st =
+        font_quality::measure_hint_mode(opts.font, opts.sizes.front(), mode, hint_error);
+    out << R"(    {"mode": ")" << mode.name << R"(", "ink_pixels": )" << st.ink_pixels
+        << R"(, "mean_coverage": )" << st.mean_coverage() << R"(, "soft_fraction": )"
+        << st.soft_fraction() << R"(},)" << '\n';
+  }
+  out << R"(  ],)" << '\n';
   out << R"(  "sRGB_vs_linear_gap_255": )" << worst << R"(,)" << '\n';
   out << R"(  "sRGB_vs_linear_gap_at_coverage": )" << at << R"(,)" << '\n';
   out << R"(  "cache_2048": {"cold_ms": )" << run.first_frame_ms << R"(, "warm_ms": )"
@@ -305,6 +343,7 @@ int main(int argc, char** argv) {
     std::printf("zordak font metrics — font=%s\n\n", opts.font.c_str());
     print_face_table(opts);
     print_gamma();
+    print_hinting(opts);
     print_overflow(opts);
     print_packing(opts);
     print_cache_cost(opts);

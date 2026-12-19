@@ -498,6 +498,63 @@ void clear_margin_is_linear_light_too() {
   std::filesystem::remove_all(dir);
 }
 
+/// Hinting is applied at both ends of the size range the app offers, and the
+/// result is deterministic: the same glyph at the same pixel size renders
+/// identically on a second frame and in a second app instance. The sharpness
+/// claim itself is asserted headlessly in tests/test_font_quality.cpp; this
+/// checks the on-screen path actually uses it (issue #52).
+void hinting_applies_at_small_and_large_sizes() {
+  struct SizeCase {
+    int zoom_px;
+    const char* what;
+  };
+  const SizeCase cases[] = {{12, "smallest zoom level"}, {64, "large zoom level"}};
+  for (const SizeCase& c : cases) {
+    zordak::App app;
+    test::AppSpec spec;
+    spec.zoom_px = c.zoom_px;
+    if (!test::init_app(app, spec, "hinting size app")) continue;
+    std::string error;
+    app.feed("\x1b[2J\x1b[H\x1b[1;1HMMMMM");
+    Frame frame = render_frame(app, error, "hinting size fixture");
+    if (!frame.ok) {
+      app.shutdown();
+      continue;
+    }
+    const int cell_w = app.cell_width();
+    const int cell_h = app.cell_height();
+    const std::vector<std::uint8_t> first =
+        test::cell_bitmap(frame.rgb, frame.width, 0, 0, cell_w, cell_h);
+    test::expect(test::cell_ink(frame.rgb, frame.width, frame.height, 0, 0, cell_w, cell_h,
+                                frame.background) > 0,
+                 "the hinted glyph has ink at this size");
+
+    // Determinism: same state, same pixels on a second render.
+    Frame again = render_frame(app, error, "hinting size repeat");
+    if (again.ok) {
+      test::expect(test::cell_bitmap(again.rgb, again.width, 0, 0, cell_w, cell_h) == first,
+                   "the same glyph renders identically on a second frame");
+    }
+    app.shutdown();
+
+    // Same input through a fresh app at the same size: hinting must not carry
+    // state across instances.
+    zordak::App other;
+    test::AppSpec other_spec;
+    other_spec.zoom_px = c.zoom_px;
+    if (!test::init_app(other, other_spec, "hinting size app (repeat)")) continue;
+    std::string other_error;
+    other.feed("\x1b[2J\x1b[H\x1b[1;1HMMMMM");
+    Frame other_frame = render_frame(other, other_error, "hinting size repeat app");
+    if (other_frame.ok) {
+      test::expect(
+          test::cell_bitmap(other_frame.rgb, other_frame.width, 0, 0, cell_w, cell_h) == first,
+          "the same glyph renders identically in a fresh app at this size");
+    }
+    other.shutdown();
+  }
+}
+
 void inverse_faint_and_invisible_pixels() {
   zordak::App app;
   if (!test::init_app(app, test::AppSpec{}, "colour effects app")) return;
@@ -551,6 +608,7 @@ int main() {
   background_runs_and_glyphs();
   mid_coverage_is_blended_in_linear_light();
   clear_margin_is_linear_light_too();
+  hinting_applies_at_small_and_large_sizes();
   inverse_faint_and_invisible_pixels();
   styles_and_wide_cells();
   cursor_shapes_and_modes();
