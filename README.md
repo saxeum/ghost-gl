@@ -14,7 +14,9 @@ renderer, and the user interface around it.
 > reporting (mode 1004) is wired too. Drag selection, clipboard copy/paste
 > (Ctrl+Shift+C/V) and OSC 52 clipboard callbacks are supported. Glyphs are
 > rasterised on demand from a bounded Unicode/grapheme atlas cache (Latin-1,
-> combining marks, wide/CJK fallback) instead of fixed ASCII baking.
+> combining marks, wide/CJK fallback) instead of fixed ASCII baking, with
+> separate Regular/Bold/Italic font faces selected from style flags (no
+> HarfBuzz/complex shaping yet; see `assets/README.md`).
 
 ## Requirements
 

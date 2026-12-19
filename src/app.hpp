@@ -118,7 +118,7 @@ class App {
   int viewport_uniform_ = -1;
   int atlas_uniform_ = -1;
 
-  std::string font_path_;
+  FontFacePaths font_paths_;
   GlyphCache font_;
   int font_px_ = 0;
 

@@ -220,7 +220,9 @@ struct GlyphCache::Impl {
   };
 
   FT_Library library = nullptr;
-  FT_Face face = nullptr;
+  std::array<FT_Face, 4> faces{};
+  std::array<bool, 4> face_loaded{};
+  std::array<FontStyle, 4> resolved{};
   int pixel_size = 0;
   int ascent = 0;
   int line_height = 0;
@@ -238,12 +240,71 @@ struct GlyphCache::Impl {
   bool dirty = true;
 
   ~Impl() {
-    if (face != nullptr) FT_Done_Face(face);
+    for (FT_Face face : faces) {
+      if (face != nullptr) FT_Done_Face(face);
+    }
     if (library != nullptr) FT_Done_FreeType(library);
   }
 
   static constexpr int kPad = 2;
   static constexpr std::size_t kMaxEntries = 4096;
+
+  static std::size_t idx(FontStyle style) { return static_cast<std::size_t>(style); }
+
+  void resolve_faces() {
+    resolved[idx(FontStyle::Regular)] = FontStyle::Regular;
+    auto pick = [&](FontStyle requested, std::initializer_list<FontStyle> chain) {
+      resolved[idx(requested)] = FontStyle::Regular;
+      for (FontStyle candidate : chain) {
+        if (face_loaded[idx(candidate)]) {
+          resolved[idx(requested)] = candidate;
+          return;
+        }
+      }
+    };
+    pick(FontStyle::Bold, {FontStyle::Bold, FontStyle::Regular});
+    pick(FontStyle::Italic, {FontStyle::Italic, FontStyle::Regular});
+    pick(FontStyle::BoldItalic,
+         {FontStyle::BoldItalic, FontStyle::Bold, FontStyle::Italic, FontStyle::Regular});
+  }
+
+  bool load_face(FontStyle style, const std::string& path, bool required, std::string& error,
+                 const std::string& label) {
+    if (path.empty()) {
+      if (required) {
+        error = "missing required font path: " + label;
+        return false;
+      }
+      return true;
+    }
+    FT_Face face = nullptr;
+    if (FT_New_Face(library, path.c_str(), 0, &face) != 0) {
+      if (required) {
+        error = "cannot open font: " + path;
+        return false;
+      }
+      return true;
+    }
+    if (FT_Set_Pixel_Sizes(face, 0, static_cast<FT_UInt>(pixel_size)) != 0) {
+      FT_Done_Face(face);
+      if (required) {
+        error = "cannot set font size: " + path;
+        return false;
+      }
+      return true;
+    }
+    faces[idx(style)] = face;
+    face_loaded[idx(style)] = true;
+    return true;
+  }
+
+  std::string make_key(std::string_view graphemes, FontStyle style) const {
+    std::string key;
+    key.reserve(graphemes.size() + 1);
+    key.push_back(static_cast<char>(resolved[idx(style)]));
+    key.append(graphemes);
+    return key;
+  }
 
   void reset_packing() {
     std::fill(pixels.begin(), pixels.end(), 0);
@@ -262,13 +323,10 @@ struct GlyphCache::Impl {
     std::vector<std::uint8_t> pixels;
   };
 
-  bool load_part(std::uint32_t codepoint, int pen_x, Part& part) {
+  bool load_part(FT_Face face, std::uint32_t codepoint, int pen_x, Part& part) {
     FT_UInt index = FT_Get_Char_Index(face, codepoint);
     if (index == 0) {
       index = FT_Get_Char_Index(face, '?');
-    }
-    if (index == 0 && codepoint != 0) {
-      index = 0;
     }
     if (FT_Load_Glyph(face, index, FT_LOAD_RENDER) != 0) {
       return false;
@@ -339,8 +397,6 @@ struct GlyphCache::Impl {
   }
 
   void evict_unpinned_and_repack() {
-    // Keep glyphs pinned by the current frame; evict everything else and
-    // repack pinned bitmaps at fresh atlas coordinates.
     struct Pinned {
       std::string key;
       std::vector<std::uint8_t> pixels;
@@ -382,7 +438,6 @@ struct GlyphCache::Impl {
       int x = 0;
       int y = 0;
       if (!pack(p.glyph.width, p.glyph.height, p.pixels, x, y)) {
-        // Current frame alone exceeds atlas capacity; drop it.
         entries.erase(p.key);
         ++eviction_count;
         continue;
@@ -396,7 +451,7 @@ struct GlyphCache::Impl {
     dirty = true;
   }
 
-  Glyph rasterize(std::string_view graphemes) {
+  Glyph rasterize(FT_Face face, std::string_view graphemes) {
     ++rasterize_count;
     std::vector<std::uint32_t> codepoints;
     for (std::size_t i = 0; i < graphemes.size();) {
@@ -439,7 +494,7 @@ struct GlyphCache::Impl {
     bool any_ink = false;
     for (const std::uint32_t cp : codepoints) {
       Part part;
-      if (!load_part(cp, pen_x, part)) {
+      if (!load_part(face, cp, pen_x, part)) {
         continue;
       }
       if (part.width > 0 && part.height > 0) {
@@ -484,7 +539,6 @@ struct GlyphCache::Impl {
     if (!can_pack(result.width, result.height)) {
       evict_unpinned_and_repack();
       if (!can_pack(result.width, result.height)) {
-        // Still not enough room (pinned frame too large): evict everything.
         eviction_count += entries.size();
         entries.clear();
         reset_packing();
@@ -512,29 +566,37 @@ GlyphCache& GlyphCache::operator=(GlyphCache&&) noexcept = default;
 
 bool GlyphCache::init(const std::string& font_path, int pixel_size, int atlas_size,
                       std::string& error) {
+  FontFacePaths faces;
+  faces.regular = font_path;
+  return init(faces, pixel_size, atlas_size, error);
+}
+
+bool GlyphCache::init(const FontFacePaths& paths, int pixel_size, int atlas_size,
+                      std::string& error) {
   if (pixel_size < 1) pixel_size = 1;
   if (atlas_size < 64) atlas_size = 64;
   auto next = std::make_unique<Impl>();
+  next->pixel_size = pixel_size;
   if (FT_Init_FreeType(&next->library) != 0) {
     error = "FreeType initialisation failed";
     return false;
   }
-  if (FT_New_Face(next->library, font_path.c_str(), 0, &next->face) != 0) {
-    error = "cannot open font: " + font_path;
+  if (!next->load_face(FontStyle::Regular, paths.regular, true, error, "regular")) {
     return false;
   }
-  if (FT_Set_Pixel_Sizes(next->face, 0, static_cast<FT_UInt>(pixel_size)) != 0) {
-    error = "cannot set font size";
-    return false;
-  }
-  next->pixel_size = pixel_size;
-  next->ascent = static_cast<int>(next->face->size->metrics.ascender >> 6);
-  next->line_height = static_cast<int>((next->face->size->metrics.height + 63) >> 6);
+  (void)next->load_face(FontStyle::Bold, paths.bold, false, error, "bold");
+  (void)next->load_face(FontStyle::Italic, paths.italic, false, error, "italic");
+  (void)next->load_face(FontStyle::BoldItalic, paths.bold_italic, false, error, "bold italic");
+  next->resolve_faces();
+
+  FT_Face regular = next->faces[Impl::idx(FontStyle::Regular)];
+  next->ascent = static_cast<int>(regular->size->metrics.ascender >> 6);
+  next->line_height = static_cast<int>((regular->size->metrics.height + 63) >> 6);
   next->cell_width = 0;
   for (unsigned long code = static_cast<unsigned long>(kFirstAscii);
        code <= static_cast<unsigned long>(kLastAscii); ++code) {
-    if (FT_Load_Char(next->face, code, FT_LOAD_DEFAULT) != 0) continue;
-    const int advance = static_cast<int>((next->face->glyph->advance.x + 32) >> 6);
+    if (FT_Load_Char(regular, code, FT_LOAD_DEFAULT) != 0) continue;
+    const int advance = static_cast<int>((regular->glyph->advance.x + 32) >> 6);
     next->cell_width = std::max(next->cell_width, advance);
   }
   if (next->cell_width <= 0) next->cell_width = std::max(1, pixel_size / 2);
@@ -548,8 +610,13 @@ bool GlyphCache::init(const std::string& font_path, int pixel_size, int atlas_si
 
 void GlyphCache::begin_frame() { ++impl_->frame_counter; }
 
-const Glyph& GlyphCache::glyph(std::string_view graphemes) {
-  const std::string key(graphemes);
+FontStyle GlyphCache::resolved_style(FontStyle requested) const {
+  return impl_->resolved[Impl::idx(requested)];
+}
+
+const Glyph& GlyphCache::glyph(std::string_view graphemes, FontStyle style) {
+  const FontStyle actual = impl_->resolved[Impl::idx(style)];
+  const std::string key = impl_->make_key(graphemes, style);
   auto it = impl_->entries.find(key);
   if (it != impl_->entries.end()) {
     it->second.frame = impl_->frame_counter;
@@ -558,7 +625,6 @@ const Glyph& GlyphCache::glyph(std::string_view graphemes) {
   }
 
   if (impl_->entries.size() >= Impl::kMaxEntries) {
-    // Evict the least-recently-used unpinned entry.
     auto victim = impl_->entries.end();
     for (auto iter = impl_->entries.begin(); iter != impl_->entries.end(); ++iter) {
       if (iter->second.frame == impl_->frame_counter) continue;
@@ -573,16 +639,16 @@ const Glyph& GlyphCache::glyph(std::string_view graphemes) {
   }
 
   Impl::Entry entry;
-  entry.glyph = impl_->rasterize(graphemes);
+  entry.glyph = impl_->rasterize(impl_->faces[Impl::idx(actual)], graphemes);
   entry.frame = impl_->frame_counter;
   entry.last_used = ++impl_->use_counter;
-  auto [inserted, ok] = impl_->entries.emplace(key, std::move(entry));
-  (void)ok;
+  auto inserted = impl_->entries.emplace(key, std::move(entry)).first;
   return inserted->second.glyph;
 }
 
-const Glyph* GlyphCache::find(std::string_view graphemes) const {
-  auto it = impl_->entries.find(std::string(graphemes));
+const Glyph* GlyphCache::find(std::string_view graphemes, FontStyle style) const {
+  const std::string key = impl_->make_key(graphemes, style);
+  auto it = impl_->entries.find(key);
   return it == impl_->entries.end() ? nullptr : &it->second.glyph;
 }
 
