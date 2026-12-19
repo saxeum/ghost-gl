@@ -50,11 +50,24 @@ struct Style {
   UnderlineStyle underline = UnderlineStyle::None;
 };
 
-/// One terminal cell: its UTF-8 grapheme cluster (empty when blank), style, and
-/// selection state.
+/// How a cell occupies columns in the grid.
+enum class CellWidth : std::uint8_t {
+  /// Normal single-column cell.
+  Narrow,
+  /// First cell of a double-width character.
+  Wide,
+  /// Padding cell after a wide character; do not draw it.
+  SpacerTail,
+  /// Padding cell at the end of a soft-wrapped line; do not draw it.
+  SpacerHead,
+};
+
+/// One terminal cell: its UTF-8 grapheme cluster (empty when blank), style,
+/// width class, and selection state.
 struct Cell {
   std::string graphemes;
   Style style;
+  CellWidth width = CellWidth::Narrow;
   bool selected = false;
 };
 
