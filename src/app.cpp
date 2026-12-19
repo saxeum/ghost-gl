@@ -15,14 +15,16 @@ namespace {
 constexpr int kTerminalFontPx = 30;
 constexpr std::string_view kFontFile = "MonofurNerdFontMono-Regular.ttf";
 
-// Static ANSI sample for issue #9: colored text, a blue background cell, a
-// border/blank cells, and a cursor parked on a blank cell (zero-based row 5,
-// column 9).
+// Static ANSI sample: colored text, background colors, faint/underline/
+// inverse/strikethrough/invisible styles, truecolor cell, blank cells, and a
+// cursor parked on a blank cell (zero-based row 5, column 9).
 constexpr std::string_view kTerminalSample =
     "\x1b[1;32mzordak\x1b[0m \x1b[36mterminal grid\x1b[0m\r\n"
     "\x1b[44;97m BLUE BG \x1b[0m plain text\r\n"
     "\x1b[31mred\x1b[0m \x1b[33myellow\x1b[0m \x1b[35mmagenta\x1b[0m\r\n"
     "\x1b[2mfaint\x1b[0m \x1b[4munderline\x1b[0m \x1b[7minverse\x1b[0m\r\n"
+    " \x1b[9mstrike\x1b[0m \x1b[8minvisible\x1b[0m \x1b[4:3mcurly\x1b[0m "
+    "\x1b[48;2;20;40;60m rgb \x1b[0m\r\n"
     "\x1b[6;10H";
 
 constexpr std::string_view kVertexShader = R"GLSL(#version 330 core
@@ -192,17 +194,103 @@ GLuint build_program() {
   return program;
 }
 
+float unit(std::uint8_t channel) { return static_cast<float>(channel) / 255.0f; }
+
 void push_quad(std::vector<GridVertex>& vertices, float x0, float y0, float x1, float y1, float u0,
-               float v0, float u1, float v1, Color color) {
-  const float r = static_cast<float>(color.r) / 255.0f;
-  const float g = static_cast<float>(color.g) / 255.0f;
-  const float b = static_cast<float>(color.b) / 255.0f;
-  vertices.push_back({x0, y0, u0, v0, r, g, b, 1.0f});
-  vertices.push_back({x1, y0, u1, v0, r, g, b, 1.0f});
+               float v0, float u1, float v1, Color color, float slant = 0.0f) {
+  const float r = unit(color.r);
+  const float g = unit(color.g);
+  const float b = unit(color.b);
+  vertices.push_back({x0 + slant, y0, u0, v0, r, g, b, 1.0f});
+  vertices.push_back({x1 + slant, y0, u1, v0, r, g, b, 1.0f});
   vertices.push_back({x1, y1, u1, v1, r, g, b, 1.0f});
-  vertices.push_back({x0, y0, u0, v0, r, g, b, 1.0f});
+  vertices.push_back({x0 + slant, y0, u0, v0, r, g, b, 1.0f});
   vertices.push_back({x1, y1, u1, v1, r, g, b, 1.0f});
   vertices.push_back({x0, y1, u0, v1, r, g, b, 1.0f});
+}
+
+void push_solid(std::vector<GridVertex>& vertices, float x0, float y0, float x1, float y1,
+                float solid_u, float solid_v, Color color) {
+  push_quad(vertices, x0, y0, x1, y1, solid_u, solid_v, solid_u, solid_v, color);
+}
+
+void push_underline(std::vector<GridVertex>& vertices, UnderlineStyle style, float x0, float x1,
+                    float py0, float py1, float baseline, float thickness, float solid_u,
+                    float solid_v, Color color) {
+  const float t = thickness;
+  switch (style) {
+    case UnderlineStyle::None:
+      return;
+    case UnderlineStyle::Double: {
+      const float y = std::min(py1 - (2.0f * t + 1.0f), baseline);
+      const float top = std::max(py0, y);
+      push_solid(vertices, x0, top, x1, top + t, solid_u, solid_v, color);
+      push_solid(vertices, x0, top + t + 1.0f, x1, std::min(py1, top + 2.0f * t + 1.0f), solid_u,
+                 solid_v, color);
+      return;
+    }
+    case UnderlineStyle::Curly: {
+      const float y = std::clamp(baseline + t, py0, std::max(py0, py1 - 2.0f * t));
+      const float step = std::max(3.0f, t * 2.0f);
+      int index = 0;
+      for (float x = x0; x < x1; x += step, ++index) {
+        const float seg_end = std::min(x1, x + step);
+        const float sy = (index % 2 == 0) ? y : y + t;
+        push_solid(vertices, x, sy, seg_end, std::min(py1, sy + t), solid_u, solid_v, color);
+      }
+      return;
+    }
+    case UnderlineStyle::Dotted: {
+      const float y = std::min(py1 - t, baseline + t);
+      for (float x = x0; x < x1; x += t * 2.0f) {
+        push_solid(vertices, x, y, std::min(x1, x + t), std::min(py1, y + t), solid_u, solid_v,
+                   color);
+      }
+      return;
+    }
+    case UnderlineStyle::Dashed: {
+      const float y = std::min(py1 - t, baseline + t);
+      const float dash = std::max(3.0f, t * 3.0f);
+      for (float x = x0; x < x1; x += dash + t) {
+        push_solid(vertices, x, y, std::min(x1, x + dash), std::min(py1, y + t), solid_u, solid_v,
+                   color);
+      }
+      return;
+    }
+    case UnderlineStyle::Single:
+    default: {
+      const float y = std::min(py1 - t, baseline + t);
+      push_solid(vertices, x0, std::max(py0, y), x1, py1, solid_u, solid_v, color);
+      return;
+    }
+  }
+}
+
+void push_cursor_shape(std::vector<GridVertex>& vertices, CursorStyle style, float x0, float y0,
+                       float x1, float y1, float solid_u, float solid_v, Color color) {
+  const float cell_w = x1 - x0;
+  const float cell_h = y1 - y0;
+  const float bar_w = std::max(2.0f, std::round(cell_w / 8.0f));
+  const float und_h = std::max(2.0f, std::round(cell_h / 12.0f));
+  const float border = std::max(2.0f, std::round(cell_w / 8.0f));
+  switch (style) {
+    case CursorStyle::Bar:
+      push_solid(vertices, x0, y0, x0 + bar_w, y1, solid_u, solid_v, color);
+      break;
+    case CursorStyle::Underline:
+      push_solid(vertices, x0, y1 - und_h, x1, y1, solid_u, solid_v, color);
+      break;
+    case CursorStyle::HollowBlock:
+      push_solid(vertices, x0, y0, x1, y0 + border, solid_u, solid_v, color);
+      push_solid(vertices, x0, y1 - border, x1, y1, solid_u, solid_v, color);
+      push_solid(vertices, x0, y0, x0 + border, y1, solid_u, solid_v, color);
+      push_solid(vertices, x1 - border, y0, x1, y1, solid_u, solid_v, color);
+      break;
+    case CursorStyle::Block:
+    default:
+      push_solid(vertices, x0, y0, x1, y1, solid_u, solid_v, color);
+      break;
+  }
 }
 
 }  // namespace
@@ -419,47 +507,93 @@ void App::build_vertices() {
   const float solid_u = 0.5f / atlas_w;
   const float solid_v = 0.5f / atlas_h;
   const Color cursor_color = frame_.colors.cursor.value_or(frame_.colors.foreground);
+  const float decoration_thickness = static_cast<float>(std::max(2, font_px_ / 15));
+  const float bold_offset = static_cast<float>(std::max(1, font_px_ / 24));
+  const float italic_slant = static_cast<float>(std::max(1, font_px_ / 8));
 
-  vertices_.reserve(frame_.grid.size() * static_cast<std::size_t>(cols_) * 12);
   for (const FrameRow& row : frame_.grid) {
     if (row.viewport_y < 0 || row.viewport_y >= rows_) {
       continue;
     }
+    const int row_cols = std::min(cols_, static_cast<int>(row.cells.size()));
     const float py0 = static_cast<float>(row.viewport_y * cell_h_);
     const float py1 = py0 + static_cast<float>(cell_h_);
-    for (std::size_t col = 0; col < row.cells.size() && col < static_cast<std::size_t>(cols_);
-         ++col) {
-      const FrameCell& cell = row.cells[col];
-      const auto x0 = static_cast<float>(static_cast<int>(col) * cell_w_);
-      const auto x1 = x0 + static_cast<float>(cell_w_);
-      const bool is_cursor = frame_.cursor.visible && frame_.cursor.viewport_has_value &&
-                             static_cast<int>(col) == cursor_col_ && row.viewport_y == cursor_row_;
-      // Every cell gets a background quad sampled from the opaque texel.
-      push_quad(vertices_, x0, py0, x1, py1, solid_u, solid_v, solid_u, solid_v,
-                is_cursor ? cursor_color : cell.bg);
 
-      if (cell.width != CellWidth::Narrow || cell.graphemes.size() != 1) {
-        continue;
+    // Merge adjacent cells with the same background into horizontal run quads.
+    for (int start = 0; start < row_cols;) {
+      const Color bg = row.cells[static_cast<std::size_t>(start)].bg;
+      int end = start + 1;
+      while (end < row_cols && row.cells[static_cast<std::size_t>(end)].bg == bg) {
+        ++end;
       }
-      const auto code = static_cast<unsigned char>(cell.graphemes[0]);
-      if (code < static_cast<unsigned char>(kFirstAscii) ||
-          code > static_cast<unsigned char>(kLastAscii)) {
-        continue;
+      const auto x0 = static_cast<float>(start * cell_w_);
+      const auto x1 = static_cast<float>(end * cell_w_);
+      push_solid(vertices_, x0, py0, x1, py1, solid_u, solid_v, bg);
+      start = end;
+    }
+
+    for (int col = 0; col < row_cols; ++col) {
+      const FrameCell& cell = row.cells[static_cast<std::size_t>(col)];
+      const auto x0 = static_cast<float>(col * cell_w_);
+      const float x1 = x0 + static_cast<float>(cell_w_);
+      const bool is_cursor = frame_.cursor.visible && frame_.cursor.viewport_has_value &&
+                             col == cursor_col_ && row.viewport_y == cursor_row_;
+      const bool block_cursor = is_cursor && frame_.cursor.style == CursorStyle::Block;
+      const Color glyph_color = block_cursor ? cell.bg : cell.fg;
+
+      // Block cursor fills the cell; bar/underline/hollow are overlaid after
+      // text so they stay visible.
+      if (block_cursor) {
+        push_solid(vertices_, x0, py0, x1, py1, solid_u, solid_v, cursor_color);
       }
-      const Glyph& glyph =
-          font_.glyphs[static_cast<std::size_t>(code) - static_cast<std::size_t>(kFirstAscii)];
-      if (glyph.width <= 0 || glyph.height <= 0) {
-        continue;
+
+      if (cell.width == CellWidth::Narrow && !cell.style.invisible) {
+        // ASCII glyph quads, with a second offset pass for synthetic bold and
+        // a top shear for italic.
+        if (cell.graphemes.size() == 1) {
+          const auto code = static_cast<unsigned char>(cell.graphemes[0]);
+          if (code >= static_cast<unsigned char>(kFirstAscii) &&
+              code <= static_cast<unsigned char>(kLastAscii)) {
+            const Glyph& glyph =
+                font_
+                    .glyphs[static_cast<std::size_t>(code) - static_cast<std::size_t>(kFirstAscii)];
+            if (glyph.width > 0 && glyph.height > 0) {
+              const float gx0 = x0 + static_cast<float>(glyph.bitmap_left);
+              const float gy0 = py0 + static_cast<float>(font_.ascent - glyph.bitmap_top);
+              const float gx1 = gx0 + static_cast<float>(glyph.width);
+              const float gy1 = gy0 + static_cast<float>(glyph.height);
+              const float u0 = static_cast<float>(glyph.atlas_x) / atlas_w;
+              const float v0 = static_cast<float>(glyph.atlas_y) / atlas_h;
+              const float u1 = static_cast<float>(glyph.atlas_x + glyph.width) / atlas_w;
+              const float v1 = static_cast<float>(glyph.atlas_y + glyph.height) / atlas_h;
+              const float slant = cell.style.italic ? italic_slant : 0.0f;
+              push_quad(vertices_, gx0, gy0, gx1, gy1, u0, v0, u1, v1, glyph_color, slant);
+              if (cell.style.bold) {
+                push_quad(vertices_, gx0 + bold_offset, gy0, gx1 + bold_offset, gy1, u0, v0, u1, v1,
+                          glyph_color, slant);
+              }
+            }
+          }
+        }
+
+        // Decorations span the full cell width so blank styled cells show them.
+        const float baseline = py0 + static_cast<float>(font_.ascent);
+        if (cell.style.underline != UnderlineStyle::None) {
+          push_underline(vertices_, cell.style.underline, x0, x1, py0, py1, baseline,
+                         decoration_thickness, solid_u, solid_v,
+                         block_cursor ? cell.bg : cell.underline);
+        }
+        if (cell.style.strikethrough) {
+          const float sy = py0 + static_cast<float>(cell_h_) * 0.5f - decoration_thickness * 0.5f;
+          push_solid(vertices_, x0, sy, x1, sy + decoration_thickness, solid_u, solid_v,
+                     glyph_color);
+        }
       }
-      const auto gx0 = x0 + static_cast<float>(glyph.bitmap_left);
-      const auto gy0 = py0 + static_cast<float>(font_.ascent - glyph.bitmap_top);
-      const auto gx1 = gx0 + static_cast<float>(glyph.width);
-      const auto gy1 = gy0 + static_cast<float>(glyph.height);
-      const float u0 = static_cast<float>(glyph.atlas_x) / atlas_w;
-      const float v0 = static_cast<float>(glyph.atlas_y) / atlas_h;
-      const float u1 = static_cast<float>(glyph.atlas_x + glyph.width) / atlas_w;
-      const float v1 = static_cast<float>(glyph.atlas_y + glyph.height) / atlas_h;
-      push_quad(vertices_, gx0, gy0, gx1, gy1, u0, v0, u1, v1, is_cursor ? cell.bg : cell.fg);
+
+      if (is_cursor && frame_.cursor.style != CursorStyle::Block) {
+        push_cursor_shape(vertices_, frame_.cursor.style, x0, py0, x1, py1, solid_u, solid_v,
+                          cursor_color);
+      }
     }
   }
 }
@@ -505,6 +639,12 @@ void App::feed(std::string_view bytes) {
   grid_dirty_ = true;
 }
 
+void App::set_default_cursor_style(CursorStyle style) {
+  if (terminal_) {
+    terminal_->set_default_cursor_style(style);
+  }
+}
+
 bool App::update(std::string& error) {
   int drawable_width = 0;
   int drawable_height = 0;
@@ -531,7 +671,8 @@ void App::draw() {
   SDL_GL_GetDrawableSize(window_, &drawable_width, &drawable_height);
 
   gl::Viewport(0, 0, drawable_width, drawable_height);
-  gl::ClearColor(0.07f, 0.08f, 0.10f, 1.0f);
+  const Color bg = frame_.colors.background;
+  gl::ClearColor(unit(bg.r), unit(bg.g), unit(bg.b), 1.0f);
   gl::Clear(GL_COLOR_BUFFER_BIT);
 
   gl::UseProgram(program_);

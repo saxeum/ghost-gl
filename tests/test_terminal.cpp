@@ -137,6 +137,16 @@ void test_alternate_screen() {
   expect_eq(terminal.plain_text(), "main", "primary screen restored");
 }
 
+void test_default_cursor_style() {
+  zordak::Terminal terminal(4, 2);
+  terminal.set_default_cursor_style(zordak::CursorStyle::Bar);
+  terminal.vt_write("\x1b[0 q");
+  zordak::RenderState render;
+  render.update(terminal);
+  expect(render.snapshot().cursor.style == zordak::CursorStyle::Bar,
+         "DECSCUSR 0 restores configured default cursor style");
+}
+
 void test_scrollback_and_resize() {
   zordak::Terminal terminal(5, 2);
   terminal.vt_write("a\r\nb\r\nc\r\nd\r\ne");
@@ -174,6 +184,7 @@ int main() {
   test_sgr_styles_and_colors();
   test_cursor_movement_and_formatter_trim();
   test_alternate_screen();
+  test_default_cursor_style();
   test_scrollback_and_resize();
 
   if (failures != 0) {

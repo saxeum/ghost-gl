@@ -102,6 +102,7 @@ void test_frame_cells_styles_and_colors() {
   const zordak::FrameCell& f = frame.grid[0].cells[5];
   expect(f.style.italic, "italic flag");
   expect(f.style.underline == zordak::UnderlineStyle::Curly, "curly underline style");
+  expect_color(f.underline, f.fg, "underline defaults to fg");
 
   const zordak::FrameRow& row1 = frame.grid[1];
   expect_eq(row1.cells[0].graphemes, "\xe4\xb8\xad", "wide cell text");

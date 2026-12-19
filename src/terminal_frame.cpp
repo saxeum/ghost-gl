@@ -57,6 +57,7 @@ TerminalFrame TerminalFrame::from_snapshot(const RenderSnapshot& snapshot) {
       if (cell.style.faint) fg = blend_half(fg, bg);
       out.fg = fg;
       out.bg = bg;
+      out.underline = resolve(cell.style.underline_color, snapshot.colors, out.fg);
 
       out_row.cells.push_back(std::move(out));
     }
