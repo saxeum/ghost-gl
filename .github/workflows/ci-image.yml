@@ -3,6 +3,7 @@ name: ci-image
 on:
   workflow_dispatch:
   push:
+    branches: [master]
     paths:
       - '.github/ci/Dockerfile'
       - '.github/workflows/ci-image.yml'
@@ -20,5 +21,6 @@ jobs:
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
       - name: Build and push
         run: |
+          # --provenance=false: GHCR rejects the attestation manifest with a GITHUB_TOKEN.
           docker build --provenance=false -f .github/ci/Dockerfile -t ghcr.io/saxeum/zordak-ci:zig-0.17.0 .
           docker push ghcr.io/saxeum/zordak-ci:zig-0.17.0
