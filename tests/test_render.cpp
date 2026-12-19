@@ -6,12 +6,54 @@
 
 #include <SDL.h>
 
+#include <unistd.h>
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
+
+#include "font_quality.hpp"
 
 namespace {
 
 using test::Rgb;
+
+/// Path to a font asset next to the test binary, which is where CMake copies
+/// the shipped faces (same lookup the app does at runtime).
+std::string bundled_font(const char* file) {
+  char* base = SDL_GetBasePath();
+  const std::string dir = base != nullptr ? base : "";
+  SDL_free(base);
+  return dir + file;
+}
+
+/// Scratch directory unique to this process, for the themed-config fixture.
+std::string temp_dir(const char* name) {
+  return (std::filesystem::temp_directory_path() /
+          ("zordak-" + std::string(name) + "-" + std::to_string(static_cast<long>(::getpid()))))
+      .string();
+}
+
+/// Brightest channel in a cell, as an ink proxy that survives a change of
+/// blending space (ink *count* does not: coverage footprint is identical).
+Rgb cell_peak(const std::vector<std::uint8_t>& rgb, int width, int col, int row, int cell_w,
+              int cell_h) {
+  Rgb peak;
+  int best = -1;
+  for (int y = row * cell_h; y < (row + 1) * cell_h; ++y) {
+    for (int x = col * cell_w; x < (col + 1) * cell_w; ++x) {
+      const Rgb px = test::pixel_at(rgb, width, x, y);
+      if (px.r > best) {
+        best = px.r;
+        peak = px;
+      }
+    }
+  }
+  return peak;
+}
 
 /// Renders the app and returns the framebuffer plus the default background
 /// colour, probed from the centre of the bottom-right cell (blank in every
@@ -307,6 +349,155 @@ void selection_highlights_cells() {
   app.shutdown();
 }
 
+/// A rendered pixel at a mid coverage must carry the gamma-corrected value, not
+/// the sRGB-space one. The two agree at 0 and 255 coverage (so solid cells
+/// cannot regress) and disagree most in the middle, which is where
+/// antialiasing detail lives (issue #51).
+void mid_coverage_is_blended_in_linear_light() {
+  zordak::App app;
+  if (!test::init_app(app, test::AppSpec{}, "gamma app")) return;
+  std::string error;
+  // Mid-tone truecolour on both sides, so neither the coverage blend nor the
+  // shader's sRGB->linear decode of the vertex colours is a no-op: at fg/bg
+  // 0/255 the decode is the identity and a missing one would go unnoticed.
+  constexpr std::uint8_t kFg = 200;
+  constexpr std::uint8_t kBg = 30;
+  char fixture[96];
+  std::snprintf(fixture, sizeof(fixture), "\x1b[2J\x1b[48;2;%d;%d;%dm\x1b[38;2;%d;%d;%dm\x1b[1;1HM",
+                kBg, kBg, kBg, kFg, kFg, kFg);
+  app.feed(fixture);
+  Frame frame = render_frame(app, error, "gamma fixture");
+  if (!frame.ok) return;
+  test::expect(app.linear_light_blending(),
+               "the framebuffer is sRGB, so coverage blends in linear light");
+  if (!app.linear_light_blending()) {
+    app.shutdown();
+    return;
+  }
+
+  // Coverage comes from an independent rasterisation of the same face at the
+  // same pixel size, through the same public GlyphCache the app uses. Which
+  // texel lands where is fixed by the layout the renderer applies:
+  // pen = cell origin + bitmap_left, top = ascent - bitmap_top.
+  zordak::GlyphCache cache;
+  if (!cache.init(zordak::FontFacePaths{.regular = bundled_font("MonofurNerdFontMono-Regular.ttf"),
+                                        .bold = "",
+                                        .italic = "",
+                                        .bold_italic = ""},
+                  app.zoom_px(), 2048, error)) {
+    std::fprintf(stderr, "FAIL glyph cache for gamma check: %s\n", error.c_str());
+    ++test::failures;
+    app.shutdown();
+    return;
+  }
+  // The comparison is texel-for-texel, so the independent rasterisation has to
+  // be the same face at the same pixel size the renderer used. Offscreen runs at
+  // scale 1, which makes the app's font size its zoom level; assert that rather
+  // than let a scaled environment produce a confusing pixel mismatch.
+  test::expect(cache.cell_width() == app.cell_width() && cache.line_height() == app.cell_height(),
+               "the probe rasterises the same face at the same pixel size");
+  if (cache.cell_width() != app.cell_width()) {
+    app.shutdown();
+    return;
+  }
+
+  cache.begin_frame();
+  const zordak::Glyph& glyph = cache.glyph("M");
+  const std::vector<std::uint8_t>& atlas = cache.atlas_pixels();
+  const auto atlas_w = static_cast<std::size_t>(cache.atlas_width());
+  const int cell_w = app.cell_width();
+  const int cell_h = app.cell_height();
+
+  // Coverage -> colour, both ways, for exactly the colours on screen.
+  const std::vector<font_quality::GammaSample> table = font_quality::gamma_table(kFg, kBg, 1);
+
+  // Probe texels from the middle of the coverage range. Screen pixel (x, y)
+  // samples an atlas texel's centre, so GL_LINEAR filtering of neighbours does
+  // not perturb the comparison.
+  int checked = 0;
+  double worst_linear = 0.0;
+  double least_gap = 255.0;
+  for (int j = 0; j < glyph.height; ++j) {
+    for (int i = 0; i < glyph.width; ++i) {
+      const int coverage = atlas[static_cast<std::size_t>(glyph.atlas_y + j) * atlas_w +
+                                 static_cast<std::size_t>(glyph.atlas_x + i)];
+      if (coverage < 90 || coverage > 165) continue;
+      const int x = glyph.bitmap_left + i;
+      const int y = cache.ascent() - glyph.bitmap_top + j;
+      if (x < 0 || y < 0 || x >= cell_w || y >= cell_h) continue;
+
+      const font_quality::GammaSample& want = table[static_cast<std::size_t>(coverage)];
+      const Rgb got = test::pixel_at(frame.rgb, frame.width, x, y);
+      test::expect_near(static_cast<float>(got.r), static_cast<float>(want.linear_channel),
+                        "mid-coverage pixel matches the linear-light blend", 2.0f);
+      worst_linear = std::max(worst_linear, std::fabs(got.r - want.linear_channel));
+      least_gap = std::min(least_gap, std::fabs(want.linear_channel - want.srgb_channel));
+      ++checked;
+    }
+  }
+  test::expect(checked > 8, "the glyph has texels well inside the coverage range");
+  if (checked > 0) {
+    // The correction must be visible, not a rounding difference: over these
+    // texels the two spaces disagree by tens of channel units.
+    test::expect(least_gap > 20.0, "the linear-light and sRGB-space values differ materially here");
+    std::printf(
+        "gamma: %d mid-coverage pixels within %.1f/255 of linear light (sRGB-space would "
+        "be at least %.1f/255 off)\n",
+        checked, worst_linear, least_gap);
+  }
+  app.shutdown();
+}
+
+/// The window is rarely an exact multiple of the cell grid; the leftover strip
+/// on the right/bottom is painted by glClear, which bypasses the shader and so
+/// has to linearise the background itself on an sRGB target. With the default
+/// black theme that is invisible (linear(0) == 0), so this uses a mid-tone
+/// background, where the two spaces differ by ~50/255.
+void clear_margin_is_linear_light_too() {
+  const std::string dir = temp_dir("gammamargin");
+  std::filesystem::create_directories(dir);
+  const std::string path = dir + "/config.toml";
+  {
+    std::ofstream out(path);
+    out << "[theme]\nfg = \"#c0caf5\"\nbg = \"#808080\"\n";
+  }
+
+  zordak::App app;
+  test::AppSpec spec;
+  spec.load_config = true;
+  spec.config_path = path;
+  if (!test::init_app(app, spec, "gamma margin app")) return;
+  std::string error;
+  std::vector<std::uint8_t> rgb;
+  int width = 0;
+  int height = 0;
+  test::expect(test::render(app, rgb, width, height, error), "render the themed gamma app");
+  const int cell_w = app.cell_width();
+  const int cell_h = app.cell_height();
+  const int covered_w = app.grid_cols() * cell_w;
+  const int covered_h = app.grid_rows() * cell_h;
+
+  // A background cell is painted by the shader (which linearises); anything past
+  // the grid — right/bottom, since the window is rarely a whole number of cells —
+  // is painted by glClear, which must linearise too. At the default black theme
+  // that distinction is invisible (linear(0) == 0), which is why this uses a
+  // mid-tone background where the two spaces differ by ~50/255.
+  const Rgb cell_bg = test::pixel_at(rgb, width, (app.grid_cols() - 1) * cell_w + 1,
+                                     (app.grid_rows() - 1) * cell_h + 1);
+  test::expect(cell_bg == Rgb{0x80, 0x80, 0x80},
+               "a mid-tone background cell keeps its exact byte value");
+  if (covered_w < width) {
+    test::expect(test::pixel_at(rgb, width, width - 1, cell_h / 2) == cell_bg,
+                 "the unpainted right margin matches the background cells");
+  }
+  if (covered_h < height) {
+    test::expect(test::pixel_at(rgb, width, cell_w / 2, height - 1) == cell_bg,
+                 "the unpainted bottom margin matches the background cells");
+  }
+  app.shutdown();
+  std::filesystem::remove_all(dir);
+}
+
 void inverse_faint_and_invisible_pixels() {
   zordak::App app;
   if (!test::init_app(app, test::AppSpec{}, "colour effects app")) return;
@@ -334,14 +525,15 @@ void inverse_faint_and_invisible_pixels() {
   test::expect(inverse.r > 180 && inverse.g > 180 && inverse.b > 180,
                "inverse cell uses the default foreground as its background");
 
-  // Faint blends the white glyph halfway toward the dark background, so it must
-  // carry strictly less ink than the solid white glyph.
-  const int faint_ink =
-      test::cell_ink(frame.rgb, frame.width, frame.height, 2, 0, cell_w, cell_h, frame.background);
-  const int solid_ink =
-      test::cell_ink(frame.rgb, frame.width, frame.height, 3, 0, cell_w, cell_h, frame.background);
-  test::expect(solid_ink > faint_ink && faint_ink > 0,
-               "faint text renders lighter than solid text");
+  // Faint blends the white glyph halfway toward the dark background, so its
+  // brightest antialiased pixel must sit strictly between the background and
+  // the solid white glyph's. Compared by brightness rather than by ink *count*:
+  // faint and solid cover the same pixels, only the colour differs, so a count
+  // says nothing once coverage is blended in the right space.
+  const Rgb faint_peak = cell_peak(frame.rgb, frame.width, 2, 0, cell_w, cell_h);
+  const Rgb solid_peak = cell_peak(frame.rgb, frame.width, 3, 0, cell_w, cell_h);
+  test::expect(solid_peak.r > faint_peak.r && faint_peak.r > frame.background.r,
+               "faint text renders between the background and solid text");
 
   // Invisible text on a coloured background leaves only that background.
   Rgb invisible;
@@ -357,6 +549,8 @@ void inverse_faint_and_invisible_pixels() {
 
 int main() {
   background_runs_and_glyphs();
+  mid_coverage_is_blended_in_linear_light();
+  clear_margin_is_linear_light_too();
   inverse_faint_and_invisible_pixels();
   styles_and_wide_cells();
   cursor_shapes_and_modes();

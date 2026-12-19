@@ -39,10 +39,22 @@ constexpr std::string_view kFragmentShader = R"GLSL(#version 330 core
 in vec2 v_uv;
 in vec4 v_color;
 uniform sampler2D u_atlas;
+// 1 when the default framebuffer is sRGB-encoded (SDL_GL_FRAMEBUFFER_SRGB_CAPABLE).
+// An sRGB target decodes its stored values and encodes the result around each
+// fixed-function blend, so blending happens in linear light; the vertex colours
+// arrive as sRGB bytes and must be decoded here to match. Coverage (the GL_R8
+// atlas) is already a linear-light quantity and is used as alpha unmodified.
+uniform int u_linear_light;
 out vec4 frag_color;
 void main() {
   float alpha = texture(u_atlas, v_uv).r;
-  frag_color = vec4(v_color.rgb, v_color.a * alpha);
+  vec3 rgb = v_color.rgb;
+  if (u_linear_light == 1) {
+    vec3 hi = pow((rgb + 0.055) / 1.055, vec3(2.4));
+    vec3 lo = rgb / 12.92;
+    rgb = mix(lo, hi, vec3(greaterThan(rgb, vec3(0.04045))));
+  }
+  frag_color = vec4(rgb, v_color.a * alpha);
 }
 )GLSL";
 
@@ -191,6 +203,14 @@ GLuint build_program() {
 }
 
 float unit(std::uint8_t channel) { return static_cast<float>(channel) / 255.0f; }
+
+/// sRGB byte -> linear light, the space an sRGB-encoded framebuffer blends in.
+/// Mirrors the decode kFragmentShader applies to vertex colours; only glClear
+/// needs it on the CPU (it bypasses the shader).
+float linear_channel(std::uint8_t channel) {
+  const float c = unit(channel);
+  return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+}
 
 void push_quad(std::vector<GridVertex>& vertices, float x0, float y0, float x1, float y1, float u0,
                float v0, float u1, float v1, Color color, float slant = 0.0f) {
@@ -353,6 +373,10 @@ bool App::init(const AppOptions& options, std::string& error) {
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
   SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+  // Ask for an sRGB-encoded framebuffer: with one, glyph coverage (a linear
+  // light quantity) can be blended as alpha in linear light, which is what makes
+  // antialiased text correct rather than "too light" (issue #51).
+  SDL_GL_SetAttribute(SDL_GL_FRAMEBUFFER_SRGB_CAPABLE, 1);
 
   window_ = SDL_CreateWindow("zordak", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                              options.window_width, options.window_height,
@@ -386,6 +410,20 @@ bool App::init(const AppOptions& options, std::string& error) {
   }
   gl_loaded_ = true;
 
+  // SDL reports the visual it actually gave us, which is the only thing that
+  // decides whether GL_FRAMEBUFFER_SRGB-enabled blending is linear light.
+  int srgb_capable = 0;
+  SDL_GL_GetAttribute(SDL_GL_FRAMEBUFFER_SRGB_CAPABLE, &srgb_capable);
+  linear_light_ = srgb_capable != 0;
+  if (linear_light_) {
+    gl::Enable(GL_FRAMEBUFFER_SRGB);
+  } else {
+    std::fprintf(stderr,
+                 "zordak: no sRGB framebuffer available; glyph coverage blends in sRGB "
+                 "space and antialiased text renders slightly light\n");
+    std::fflush(stderr);
+  }
+
   program_ = build_program();
   if (program_ == 0) {
     error = "shader program failed";
@@ -395,8 +433,10 @@ bool App::init(const AppOptions& options, std::string& error) {
 
   viewport_uniform_ = static_cast<int>(gl::GetUniformLocation(program_, "u_viewport"));
   atlas_uniform_ = static_cast<int>(gl::GetUniformLocation(program_, "u_atlas"));
+  linear_uniform_ = static_cast<int>(gl::GetUniformLocation(program_, "u_linear_light"));
   gl::UseProgram(program_);
   gl::Uniform1i(atlas_uniform_, 0);
+  gl::Uniform1i(linear_uniform_, linear_light_ ? 1 : 0);
 
   gl::GenTextures(1, &atlas_texture_);
   gl::BindTexture(GL_TEXTURE_2D, atlas_texture_);
@@ -1165,7 +1205,11 @@ void App::draw() {
 
   gl::Viewport(0, 0, drawable_width, drawable_height);
   const Color bg = frame_.colors.background;
-  gl::ClearColor(unit(bg.r), unit(bg.g), unit(bg.b), 1.0f);
+  if (linear_light_) {
+    gl::ClearColor(linear_channel(bg.r), linear_channel(bg.g), linear_channel(bg.b), 1.0f);
+  } else {
+    gl::ClearColor(unit(bg.r), unit(bg.g), unit(bg.b), 1.0f);
+  }
   gl::Clear(GL_COLOR_BUFFER_BIT);
 
   gl::UseProgram(program_);

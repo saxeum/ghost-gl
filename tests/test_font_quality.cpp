@@ -121,19 +121,20 @@ void test_face_metrics_are_consistent() {
          "italic ascent divergence stays small until #53 fixes it");
 }
 
-void test_gamma_error_is_known_and_bounded() {
-  // The renderer blends coverage as an sRGB-space alpha. This test records the
-  // consequence rather than asserting it is correct: the error must be zero at
-  // the extremes and materially non-zero in between. When #51 lands, the
-  // mid-range assertion below is what flips.
+void test_blending_spaces_diverge_only_in_the_middle() {
+  // The two blending spaces agree at 0 and 255 coverage — which is why solid
+  // cells (backgrounds, the cursor block, decorations) are unaffected by the
+  // #51 change and why they are the regression risk — and disagree by tens of
+  // channel units in between. The rendered-pixel side of this is asserted in
+  // tests/test_render.cpp; here the property is headless and exact.
   std::vector<font_quality::GammaSample> table = font_quality::gamma_table(242, 18);
-  expect(table.front().delta() < 0.01, "no error at zero coverage");
-  expect(table.back().delta() < 0.01, "no error at full coverage");
+  expect(table.front().delta() < 0.01, "the two spaces agree at zero coverage");
+  expect(table.back().delta() < 0.01, "the two spaces agree at full coverage");
 
   int at = 0;
-  const double worst = font_quality::gamma_worst_error(242, 18, at);
-  expect(worst > 40.0, "mid-coverage blending error is material (known limitation, see #51)");
-  expect(at > 0 && at < 255, "worst error occurs at a partial coverage");
+  const double worst = font_quality::blending_space_gap(242, 18, at);
+  expect(worst > 40.0, "the spaces differ materially at mid coverage (#51 removed this)");
+  expect(at > 0 && at < 255, "the largest difference is at a partial coverage");
 }
 
 /// A frame whose working set exceeds the atlas must not re-rasterise every
@@ -158,7 +159,7 @@ int main() {
   test_packing_never_collides();
   test_ink_stays_near_its_cell();
   test_face_metrics_are_consistent();
-  test_gamma_error_is_known_and_bounded();
+  test_blending_spaces_diverge_only_in_the_middle();
   test_cache_holds_a_frame_working_set();
   if (failures != 0) {
     std::fprintf(stderr, "font_quality: %d failure(s)\n", failures);

@@ -92,8 +92,9 @@ defaults.
 
 Rasterisation quality is measured rather than eyeballed. `make metrics` prints a
 report for the shipped faces: per-face metrics, ink overflow past the cell box,
-atlas packing health, summed glyph coverage, the sRGB-vs-linear blending error,
-and what a cache costs when a frame's working set does not fit the atlas.
+atlas packing health, summed glyph coverage, the gap between sRGB-space and
+linear-light coverage blending, and what a cache costs when a frame's working
+set does not fit the atlas.
 
 ```sh
 make metrics FONT=assets/MonofurNerdFontMono-Regular.ttf SIZES=12,16,24,30
@@ -109,13 +110,16 @@ at 30 px the report shows four things worth knowing:
   line height and higher ascender (32/26 vs 30/25 at 30 px), so it is flagged as
   diverging and a mixed-style row can shift an italic glyph against the grid.
 
-- **Blending space.** Glyph coverage is a linear-light quantity, but the
-  fragment shader uses it as an sRGB-space alpha (`frag_color.a = coverage`,
-  blended with `GL_SRC_ALPHA`/`GL_ONE_MINUS_SRC_ALPHA` into a non-sRGB default
-  framebuffer). Against linear-light blending the error peaks around 57/255 at
-  mid coverage, so antialiased text currently renders slightly light. Zero at
-  full and zero coverage, so solid cells (backgrounds, cursor, decorations) are
-  unaffected.
+- **Blending space.** Glyph coverage is a linear-light quantity, so it must be
+  blended in linear light: the renderer asks for an sRGB framebuffer and decodes
+  vertex colours in the fragment shader, which makes the fixed-function
+  `GL_SRC_ALPHA`/`GL_ONE_MINUS_SRC_ALPHA` blend operate on linear intensities
+  (issue #51). Blending the same coverage as an sRGB-space alpha instead is wrong
+  by up to 57/255 at mid coverage — that is what the harness's two columns
+  measure — and would render antialiased text too light. The two spaces agree at
+  zero and full coverage, so solid cells (backgrounds, cursor, decorations) are
+  byte-identical either way. See `assets/README.md` for the fallback when no
+  sRGB framebuffer is available.
 - **Cell containment.** Ink can reach up to 1 px outside its cell for some
   glyphs (`(`, box drawing, Powerline, some icons).
 - **Cache effectiveness.** A 2048² atlas holds a large mixed-glyph working set
@@ -159,10 +163,12 @@ framebuffer screenshots, which vary across GPU drivers.
   hyperlinks, search, tabs/splits, IME composition UI, scrollbar handle, or
   word/line selection gestures; POSIX hosts only (Linux/macOS headers; no
   Windows ConPTY). Text rendering has known approximations too, all measurable
-  with `make metrics` (see **Font quality**): coverage is blended in sRGB space
-  rather than linear light, glyph ink can overhang its cell by up to 1 px, and
-  cell metrics come from the Regular face only, so the taller Italic face can
-  shift baselines slightly within a mixed-style row.
+  with `make metrics` (see **Font quality**): glyph ink can overhang its cell by
+  up to 1 px, and cell metrics come from the Regular face only, so the taller
+  Italic face can shift baselines slightly within a mixed-style row. (Coverage
+  blending is correct in linear light when the platform hands us an sRGB
+  framebuffer; on one that does not, the renderer falls back to the old
+  sRGB-space blend and says so on stderr.)
 
 ## Layout
 
@@ -194,7 +200,8 @@ tests/test_frame.cpp        headless: snapshot -> frame conversion
 tests/test_glyph_cache.cpp  headless: glyph cache, faces, eviction
 tests/test_pty.cpp          headless: PTY spawn/read/write/resize/status
 tests/test_input.cpp        offscreen: key/mouse/focus encoding into a PTY child
-tests/test_render.cpp       offscreen: grid/glyph/style/cursor pixel checks
+tests/test_render.cpp       offscreen: grid/glyph/style/cursor pixel checks,
+                            mid-coverage gamma-correct blending
 tests/test_layout.cpp       offscreen: resize reflow, zoom, scrollback, winsize
 tests/test_session.cpp      offscreen: PTY output, DSR, paste, OSC 52, config
 tests/test_cli.cpp          end-to-end: runs the built ./zordak binary

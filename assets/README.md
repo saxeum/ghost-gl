@@ -28,6 +28,24 @@ changes:
   packed glyphs never share atlas pixels. `make metrics` reports this as
   "overlapping glyph pairs"; it must stay 0.
 
+## Blending space
+
+Antialiasing coverage is a *linear-light* quantity, so the renderer blends it in
+linear light: the GL config asks for an sRGB-encoded framebuffer
+(`SDL_GL_FRAMEBUFFER_SRGB_CAPABLE`), `GL_FRAMEBUFFER_SRGB` is enabled when one is
+granted, and the fragment shader decodes the sRGB byte colours to linear before
+letting the fixed-function blend mix them. Coverage itself (the `GL_R8` atlas) is
+already linear and is used as alpha unmodified. Using the coverage directly as an
+sRGB-space alpha — what the renderer did before issue #51 — is wrong by up to
+57/255 at mid coverage and renders text too light; the two agree at 0 and 1
+coverage, so solid cells are unaffected.
+
+If the platform grants no sRGB visual (some remote/software GL stacks), the app
+logs `no sRGB framebuffer available` on stderr and falls back to the sRGB-space
+blend, drawing text as before rather than failing. The rendered-pixel test in
+`tests/test_render.cpp` asserts the linear-light value at a measured mid
+coverage, so a regression in either path is caught.
+
 ## Shaping scope
 
 Glyph rasterisation is per codepoint via FreeType with the fallback chain above
