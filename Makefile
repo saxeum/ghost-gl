@@ -4,7 +4,7 @@ WARNINGS_AS_ERRORS ?= OFF
 SIZE ?= 120
 SPECIMEN_SIZE ?= 40
 LOG_EVENTS ?= 1
-WATCH_DELAY_MS ?= 100
+WATCH_DELAY_MS ?= 250
 CMAKE ?= cmake
 CTEST ?= ctest
 
@@ -33,7 +33,7 @@ run: build ## Build and run the OpenGL window (LOG_EVENTS=1 logs SDL events)
 event-test: build ## Run synthetic SDL event + framebuffer test headlessly
 	SDL_VIDEODRIVER=offscreen ./$(BUILD_DIR)/zordak_event_tests
 
-watch-events: build ## Run the synthetic event test visibly (WATCH_DELAY_MS=100)
+watch-events: build ## Run the synthetic event test visibly (WATCH_DELAY_MS=250)
 	./$(BUILD_DIR)/zordak_event_tests --watch --delay-ms $(WATCH_DELAY_MS)
 
 atlas: build ## Dump the full glyph atlas to build/atlas_<SIZE>.png

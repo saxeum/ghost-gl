@@ -2,9 +2,7 @@
 
 #include <SDL.h>
 
-#include <algorithm>
 #include <charconv>
-#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -24,97 +22,52 @@ void expect(bool condition, const char* what) {
   }
 }
 
-void expect_near(float actual, float expected, float tolerance, const char* what) {
-  if (std::fabs(actual - expected) > tolerance) {
-    std::fprintf(stderr, "FAIL %s: expected %.1f +/- %.1f, got %.1f\n", what, expected, tolerance,
-                 actual);
-    ++failures;
-  }
-}
-
-struct InkBox {
-  int min_x = 0;
-  int min_y = 0;
-  int max_x = -1;
-  int max_y = -1;
-  int count = 0;
-
-  [[nodiscard]] bool empty() const { return count == 0; }
-  [[nodiscard]] int width() const { return max_x - min_x + 1; }
-  [[nodiscard]] int height() const { return max_y - min_y + 1; }
-  [[nodiscard]] float center_x() const {
-    return (static_cast<float>(min_x) + static_cast<float>(max_x)) / 2.0f;
-  }
-  [[nodiscard]] float center_y() const {
-    return (static_cast<float>(min_y) + static_cast<float>(max_y)) / 2.0f;
-  }
+struct Rgb {
+  int r = 0;
+  int g = 0;
+  int b = 0;
+  friend bool operator==(const Rgb&, const Rgb&) = default;
 };
 
-InkBox analyze_ink(const std::vector<std::uint8_t>& rgb, int width, int height) {
-  InkBox box;
-  if (width <= 0 || height <= 0 || rgb.size() < 3) {
-    return box;
+Rgb pixel_at(const std::vector<std::uint8_t>& rgb, int width, int x, int y) {
+  const auto index = (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) +
+                      static_cast<std::size_t>(x)) *
+                     3;
+  return Rgb{rgb[index], rgb[index + 1], rgb[index + 2]};
+}
+
+// Returns true when every interior pixel of the cell has the same color.
+bool uniform_cell(const std::vector<std::uint8_t>& rgb, int width, int height, int col, int row,
+                  int cell_w, int cell_h, Rgb& color) {
+  const int x0 = col * cell_w;
+  const int y0 = row * cell_h;
+  if (x0 < 0 || y0 < 0 || x0 + cell_w > width || y0 + cell_h > height || cell_w < 4 || cell_h < 4) {
+    return false;
   }
-  const int bg_r = rgb[0];
-  const int bg_g = rgb[1];
-  const int bg_b = rgb[2];
-  box.min_x = width;
-  box.min_y = height;
-  box.max_x = -1;
-  box.max_y = -1;
-  for (int y = 0; y < height; ++y) {
-    for (int x = 0; x < width; ++x) {
-      const std::size_t index = (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) +
-                                 static_cast<std::size_t>(x)) *
-                                3;
-      const int diff = std::abs(static_cast<int>(rgb[index]) - bg_r) +
-                       std::abs(static_cast<int>(rgb[index + 1]) - bg_g) +
-                       std::abs(static_cast<int>(rgb[index + 2]) - bg_b);
-      if (diff > 30) {
-        box.min_x = std::min(box.min_x, x);
-        box.min_y = std::min(box.min_y, y);
-        box.max_x = std::max(box.max_x, x);
-        box.max_y = std::max(box.max_y, y);
-        ++box.count;
+  color = pixel_at(rgb, width, x0 + cell_w / 2, y0 + cell_h / 2);
+  for (int y = y0 + 2; y < y0 + cell_h - 2; ++y) {
+    for (int x = x0 + 2; x < x0 + cell_w - 2; ++x) {
+      if (!(pixel_at(rgb, width, x, y) == color)) {
+        return false;
       }
     }
   }
-  return box;
+  return true;
 }
 
-bool push_event(SDL_Event event) { return SDL_PushEvent(&event) == 1; }
-
-void push_key(SDL_Keycode sym, SDL_Scancode scancode, Uint16 mod, bool down) {
-  SDL_Event event{};
-  event.type = down ? SDL_KEYDOWN : SDL_KEYUP;
-  event.key.keysym.sym = sym;
-  event.key.keysym.scancode = scancode;
-  event.key.keysym.mod = mod;
-  event.key.state = down ? SDL_PRESSED : SDL_RELEASED;
-  event.key.repeat = 0;
-  expect(push_event(event), "push key event");
-}
-
-void push_wheel(int x, int y) {
-  SDL_Event event{};
-  event.type = SDL_MOUSEWHEEL;
-  event.wheel.x = x;
-  event.wheel.y = y;
-  event.wheel.direction = SDL_MOUSEWHEEL_NORMAL;
-  expect(push_event(event), "push wheel event");
-}
-
-void push_ctrl_wheel(int y) {
-  push_key(SDLK_LCTRL, SDL_SCANCODE_LCTRL, KMOD_LCTRL, true);
-  push_wheel(0, y);
-  push_key(SDLK_LCTRL, SDL_SCANCODE_LCTRL, KMOD_LCTRL, false);
-}
-
-void push_ctrl_zero() {
-  push_key(SDLK_LCTRL, SDL_SCANCODE_LCTRL, KMOD_LCTRL, true);
-  push_key(SDLK_0, SDL_SCANCODE_0, KMOD_LCTRL, true);
-  push_key(SDLK_0, SDL_SCANCODE_0, KMOD_LCTRL, false);
-  push_key(SDLK_LCTRL, SDL_SCANCODE_LCTRL, KMOD_LCTRL, false);
+int ink_pixels(const std::vector<std::uint8_t>& rgb, int width, int height, int col, int row,
+               int cell_w, int cell_h, Rgb background) {
+  const int x0 = col * cell_w;
+  const int y0 = row * cell_h;
+  int count = 0;
+  for (int y = y0; y < y0 + cell_h && y < height; ++y) {
+    for (int x = x0; x < x0 + cell_w && x < width; ++x) {
+      if (!(pixel_at(rgb, width, x, y) == background)) {
+        ++count;
+      }
+    }
+  }
+  return count;
 }
 
 bool render_frame(zordak::App& app, bool watch, const char* label, std::vector<std::uint8_t>& rgb,
@@ -135,9 +88,9 @@ bool render_frame(zordak::App& app, bool watch, const char* label, std::vector<s
   }
   app.present();
   if (watch) {
-    std::fprintf(stderr, "[watch] %-36s zoom=%d px  pan=(%.1f, %.1f)  content=%dx%d\n", label,
-                 app.zoom_px(), app.pan_x(), app.pan_y(), app.content_width(),
-                 app.content_height());
+    std::fprintf(stderr, "[watch] %-28s grid=%dx%d cell=%dx%d cursor=(%d,%d)\n", label,
+                 app.grid_cols(), app.grid_rows(), app.cell_width(), app.cell_height(),
+                 app.cursor_col(), app.cursor_row());
     std::fflush(stderr);
     SDL_Delay(static_cast<Uint32>(watch_delay_ms));
   }
@@ -186,166 +139,141 @@ int main(int argc, char** argv) {
     return 1;
   }
 
-  std::vector<std::uint8_t> initial_rgb;
-  int initial_width = 0;
-  int initial_height = 0;
-  if (!render_frame(app, watch, "initial 40 px centered", initial_rgb, initial_width,
-                    initial_height, error)) {
+  std::vector<std::uint8_t> rgb;
+  int width = 0;
+  int height = 0;
+  if (!render_frame(app, watch, "initial grid", rgb, width, height, error)) {
     std::fprintf(stderr, "initial render failed: %s\n", error.c_str());
     return 1;
   }
-  const InkBox initial_box = analyze_ink(initial_rgb, initial_width, initial_height);
-  expect(app.zoom_px() == 40, "initial zoom is 40 px");
-  expect(initial_width == 1200 && initial_height == 800, "initial drawable size is 1200x800");
-  expect(!initial_box.empty(), "initial frame contains ink");
-  expect(initial_box.width() > 500, "initial text is wide");
-  expect(initial_box.height() > 200, "initial text is tall");
-  expect_near(initial_box.center_x(), static_cast<float>(initial_width) / 2.0f, 20.0f,
-              "initial ink horizontally centered");
-  expect_near(initial_box.center_y(), static_cast<float>(initial_height) / 2.0f, 20.0f,
-              "initial ink vertically centered");
 
-  // Ctrl + wheel up: 40 -> 48 px, larger text, still fully visible.
-  push_ctrl_wheel(1);
-  std::vector<std::uint8_t> zoomed_rgb;
-  int zoomed_width = 0;
-  int zoomed_height = 0;
-  if (!render_frame(app, watch, "Ctrl+wheel up -> 48 px", zoomed_rgb, zoomed_width, zoomed_height,
-                    error)) {
-    std::fprintf(stderr, "zoom render failed: %s\n", error.c_str());
-    return 1;
-  }
-  const InkBox zoomed_box = analyze_ink(zoomed_rgb, zoomed_width, zoomed_height);
-  expect(app.zoom_px() == 48, "Ctrl+wheel up sets zoom to 48 px");
-  expect(zoomed_box.width() > initial_box.width() + 30, "zoomed text is wider");
-  expect(zoomed_box.height() > initial_box.height() + 15, "zoomed text is taller");
+  const int cell_w = app.cell_width();
+  const int cell_h = app.cell_height();
+  expect(width == 1200 && height == 800, "initial drawable size is 1200x800");
+  expect(cell_w > 0 && cell_h > 0, "cell size measured from font");
+  expect(app.grid_cols() == width / cell_w, "grid cols from drawable width");
+  expect(app.grid_rows() == height / cell_h, "grid rows from drawable height");
+  expect(app.grid_cols() >= 20 && app.grid_rows() >= 8, "grid large enough for sample");
+  expect(app.cursor_col() == 9 && app.cursor_row() == 5, "sample cursor at row 5 col 9");
 
-  // Plain wheel down: content moves up by one pan step (80 px).
-  push_wheel(0, -1);
-  std::vector<std::uint8_t> panned_rgb;
-  int panned_width = 0;
-  int panned_height = 0;
-  if (!render_frame(app, watch, "plain wheel down -> pan up 80 px", panned_rgb, panned_width,
-                    panned_height, error)) {
-    std::fprintf(stderr, "pan render failed: %s\n", error.c_str());
-    return 1;
-  }
-  const InkBox panned_box = analyze_ink(panned_rgb, panned_width, panned_height);
-  expect(!panned_box.empty(), "panned frame contains ink");
-  expect_near(panned_box.center_y() - zoomed_box.center_y(), -80.0f, 3.0f,
-              "plain wheel down moves content up by 80 px");
+  // Row 0 col 0 is the bold green 'z' glyph: the cell must contain ink over
+  // the default background.
+  Rgb blank_color;
+  expect(uniform_cell(rgb, width, height, 0, 4, cell_w, cell_h, blank_color),
+         "blank cell is uniform background");
+  const int glyph_ink = ink_pixels(rgb, width, height, 0, 0, cell_w, cell_h, blank_color);
+  expect(glyph_ink > 0, "text cell contains glyph pixels");
+  Rgb row0_color;
+  expect(!uniform_cell(rgb, width, height, 0, 0, cell_w, cell_h, row0_color),
+         "text cell is not uniform background");
 
-  // More wheel downs clamp at the top edge; extra events no longer move it.
-  for (int i = 0; i < 10; ++i) {
-    push_wheel(0, -1);
-  }
-  std::vector<std::uint8_t> clamped_rgb;
-  int clamped_width = 0;
-  int clamped_height = 0;
-  if (!render_frame(app, watch, "wheel down many -> pan clamps", clamped_rgb, clamped_width,
-                    clamped_height, error)) {
-    std::fprintf(stderr, "clamp render failed: %s\n", error.c_str());
-    return 1;
-  }
-  expect_near(app.pan_y(), 0.0f, 0.01f, "vertical pan clamps at 0");
-  const InkBox clamped_box = analyze_ink(clamped_rgb, clamped_width, clamped_height);
-  push_wheel(0, -1);
-  std::vector<std::uint8_t> extra_rgb;
-  int extra_width = 0;
-  int extra_height = 0;
-  if (!render_frame(app, watch, "extra wheel down -> unchanged", extra_rgb, extra_width,
-                    extra_height, error)) {
-    std::fprintf(stderr, "extra pan render failed: %s\n", error.c_str());
-    return 1;
-  }
-  const InkBox extra_box = analyze_ink(extra_rgb, extra_width, extra_height);
-  expect(clamped_box.min_x == extra_box.min_x && clamped_box.min_y == extra_box.min_y &&
-             clamped_box.max_x == extra_box.max_x && clamped_box.max_y == extra_box.max_y,
-         "clamped pan frame does not move further");
+  // Row 1 starts with a space cell carrying a blue background.
+  Rgb blue_bg;
+  expect(uniform_cell(rgb, width, height, 0, 1, cell_w, cell_h, blue_bg),
+         "blue background cell is uniform");
+  expect(blue_bg.b > blue_bg.r + 20 && blue_bg.b > blue_bg.g, "blue background cell is blue");
 
-  // Ctrl+0: back to 40 px, centered, matching the initial frame.
-  push_ctrl_zero();
-  std::vector<std::uint8_t> reset_rgb;
-  int reset_width = 0;
-  int reset_height = 0;
-  if (!render_frame(app, watch, "Ctrl+0 reset -> 40 px centered", reset_rgb, reset_width,
-                    reset_height, error)) {
-    std::fprintf(stderr, "reset render failed: %s\n", error.c_str());
-    return 1;
-  }
-  const InkBox reset_box = analyze_ink(reset_rgb, reset_width, reset_height);
-  expect(app.zoom_px() == 40, "Ctrl+0 resets zoom to 40 px");
-  expect(reset_rgb == initial_rgb, "Ctrl+0 restores the initial pixels");
-  expect(reset_box.min_x == initial_box.min_x && reset_box.min_y == initial_box.min_y &&
-             reset_box.max_x == initial_box.max_x && reset_box.max_y == initial_box.max_y,
-         "Ctrl+0 restores the initial ink box");
+  // Cursor cell (blank) is a solid cursor-colored block; the neighboring blank
+  // cell is default background.
+  Rgb cursor_color;
+  expect(uniform_cell(rgb, width, height, app.cursor_col(), app.cursor_row(), cell_w, cell_h,
+                      cursor_color),
+         "cursor cell is a solid block");
+  expect(cursor_color.r > 180 && cursor_color.g > 180 && cursor_color.b > 180,
+         "cursor block uses bright foreground color");
+  expect(!(cursor_color == blank_color), "cursor differs from default background");
+  Rgb neighbor_color;
+  expect(uniform_cell(rgb, width, height, app.cursor_col() + 1, app.cursor_row(), cell_w, cell_h,
+                      neighbor_color),
+         "cell right of cursor is uniform");
+  expect(neighbor_color == blank_color, "cell right of cursor is default background");
 
-  // Arrow keys pan horizontally and clamp to the content edge.
-  push_key(SDLK_RIGHT, SDL_SCANCODE_RIGHT, 0, true);
-  push_key(SDLK_RIGHT, SDL_SCANCODE_RIGHT, 0, false);
-  std::vector<std::uint8_t> arrow_rgb;
-  int arrow_width = 0;
-  int arrow_height = 0;
-  if (!render_frame(app, watch, "Right arrow -> pan left 80 px", arrow_rgb, arrow_width,
-                    arrow_height, error)) {
-    std::fprintf(stderr, "arrow render failed: %s\n", error.c_str());
-    return 1;
+  // A second frame of the static sample renders identically.
+  {
+    std::vector<std::uint8_t> second_rgb;
+    int second_width = 0;
+    int second_height = 0;
+    if (!render_frame(app, watch, "second grid frame", second_rgb, second_width, second_height,
+                      error)) {
+      std::fprintf(stderr, "second render failed: %s\n", error.c_str());
+      return 1;
+    }
+    expect(second_rgb == rgb, "static sample renders identically");
   }
-  const InkBox arrow_box = analyze_ink(arrow_rgb, arrow_width, arrow_height);
-  expect_near(arrow_box.center_x() - initial_box.center_x(), -80.0f, 3.0f,
-              "Right arrow moves content left by 80 px");
 
-  for (int i = 0; i < 5; ++i) {
-    push_key(SDLK_LEFT, SDL_SCANCODE_LEFT, 0, true);
-    push_key(SDLK_LEFT, SDL_SCANCODE_LEFT, 0, false);
-  }
-  std::vector<std::uint8_t> left_rgb;
-  int left_width = 0;
-  int left_height = 0;
-  if (!render_frame(app, watch, "Left arrows -> horizontal clamp", left_rgb, left_width,
-                    left_height, error)) {
-    std::fprintf(stderr, "left arrow render failed: %s\n", error.c_str());
+  // Live VT write: clear the screen and replace it with new colored text,
+  // moving the cursor to row 2, col 6.
+  app.feed("\x1b[2J\x1b[H\x1b[1;33mhello\x1b[0m \x1b[7;32minverse\x1b[0m\r\nline two\x1b[3;7H");
+  std::vector<std::uint8_t> live_rgb;
+  int live_width = 0;
+  int live_height = 0;
+  if (!render_frame(app, watch, "live VT write", live_rgb, live_width, live_height, error)) {
+    std::fprintf(stderr, "live VT render failed: %s\n", error.c_str());
     return 1;
   }
-  expect_near(app.pan_x(), -240.0f, 0.01f, "horizontal pan clamps at content edge");
+  expect(app.cursor_col() == 6 && app.cursor_row() == 2, "live VT cursor at row 2 col 6");
+  Rgb live_cursor;
+  expect(uniform_cell(live_rgb, live_width, live_height, app.cursor_col(), app.cursor_row(), cell_w,
+                      cell_h, live_cursor),
+         "live cursor cell is a solid block");
+  expect(live_cursor == cursor_color, "live cursor uses cursor color");
+  Rgb old_cursor;
+  expect(uniform_cell(live_rgb, live_width, live_height, 9, 5, cell_w, cell_h, old_cursor),
+         "old cursor cell is uniform again");
+  expect(old_cursor == blank_color, "old cursor cell returned to background");
+  expect(ink_pixels(live_rgb, live_width, live_height, 0, 0, cell_w, cell_h, blank_color) > 0,
+         "live text cell contains glyph pixels");
+  expect(pixel_at(live_rgb, live_width, 2, cell_h + 2) == blank_color,
+         "cleared blue background cell is default background");
 
-  // Shift + wheel pans horizontally.
-  push_key(SDLK_LSHIFT, SDL_SCANCODE_LSHIFT, KMOD_LSHIFT, true);
-  push_wheel(0, -1);
-  push_key(SDLK_LSHIFT, SDL_SCANCODE_LSHIFT, KMOD_LSHIFT, false);
-  std::vector<std::uint8_t> shift_rgb;
-  int shift_width = 0;
-  int shift_height = 0;
-  if (!render_frame(app, watch, "Shift+wheel -> horizontal pan", shift_rgb, shift_width,
-                    shift_height, error)) {
-    std::fprintf(stderr, "shift wheel render failed: %s\n", error.c_str());
+  // Alternate screen: magenta background cell and cursor on row 3, col 11.
+  app.feed("\x1b[?1049h\x1b[2J\x1b[H\x1b[45;97malt \x1b[0m\x1b[4;12H");
+  std::vector<std::uint8_t> alt_rgb;
+  int alt_width = 0;
+  int alt_height = 0;
+  if (!render_frame(app, watch, "alternate screen", alt_rgb, alt_width, alt_height, error)) {
+    std::fprintf(stderr, "alternate screen render failed: %s\n", error.c_str());
     return 1;
   }
-  expect_near(app.pan_x(), -160.0f, 0.01f, "Shift+wheel pans horizontally by 80 px");
+  expect(app.cursor_col() == 11 && app.cursor_row() == 3, "alternate cursor at row 3 col 11");
+  Rgb alt_bg;
+  expect(uniform_cell(alt_rgb, alt_width, alt_height, 3, 0, cell_w, cell_h, alt_bg),
+         "alternate screen magenta cell is uniform");
+  expect(!(alt_bg == blank_color) && alt_bg.r > alt_bg.g && alt_bg.b > alt_bg.g,
+         "alternate magenta background");
+  Rgb alt_cursor;
+  expect(uniform_cell(alt_rgb, alt_width, alt_height, app.cursor_col(), app.cursor_row(), cell_w,
+                      cell_h, alt_cursor),
+         "alternate cursor cell is solid");
+  expect(alt_cursor == cursor_color, "alternate cursor uses cursor color");
 
-  // Ctrl+0 again, then Ctrl + wheel down: 40 -> 32 px, smaller text.
-  push_ctrl_zero();
-  if (!render_frame(app, watch, "Ctrl+0 reset again", shift_rgb, shift_width, shift_height,
-                    error)) {
-    std::fprintf(stderr, "reset render failed: %s\n", error.c_str());
+  // Switch back to the primary screen; its content and cursor are restored.
+  app.feed("\x1b[?1049l");
+  std::vector<std::uint8_t> restored_rgb;
+  int restored_width = 0;
+  int restored_height = 0;
+  if (!render_frame(app, watch, "primary screen restored", restored_rgb, restored_width,
+                    restored_height, error)) {
+    std::fprintf(stderr, "primary restore render failed: %s\n", error.c_str());
     return 1;
   }
-  push_ctrl_wheel(-1);
-  std::vector<std::uint8_t> zoom_out_rgb;
-  int zoom_out_width = 0;
-  int zoom_out_height = 0;
-  if (!render_frame(app, watch, "Ctrl+wheel down -> 32 px", zoom_out_rgb, zoom_out_width,
-                    zoom_out_height, error)) {
-    std::fprintf(stderr, "zoom out render failed: %s\n", error.c_str());
-    return 1;
-  }
-  const InkBox zoom_out_box = analyze_ink(zoom_out_rgb, zoom_out_width, zoom_out_height);
-  expect(app.zoom_px() == 32, "Ctrl+wheel down sets zoom to 32 px");
-  expect(zoom_out_box.width() < initial_box.width() - 30, "zoomed-out text is narrower");
-  expect(zoom_out_box.height() < initial_box.height() - 15, "zoomed-out text is shorter");
+  expect(app.cursor_col() == 6 && app.cursor_row() == 2, "primary cursor restored");
+  expect(pixel_at(restored_rgb, restored_width, 3 * cell_w + 2, 2) == blank_color,
+         "alternate magenta background is gone on primary");
+  Rgb restored_cursor;
+  expect(uniform_cell(restored_rgb, restored_width, restored_height, app.cursor_col(),
+                      app.cursor_row(), cell_w, cell_h, restored_cursor),
+         "restored cursor cell is solid");
+  expect(restored_cursor == cursor_color, "restored cursor uses cursor color");
+
+  // Escape still quits.
+  SDL_Event esc{};
+  esc.type = SDL_KEYDOWN;
+  esc.key.keysym.sym = SDLK_ESCAPE;
+  esc.key.keysym.scancode = SDL_SCANCODE_ESCAPE;
+  expect(!app.handle_event(esc), "Escape quits");
 
   app.shutdown();
-
   if (failures == 0) {
     std::printf("all synthetic window event tests passed\n");
   }

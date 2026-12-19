@@ -5,9 +5,10 @@ OpenGL). Ghostty owns the terminal state (parsing, grid, scrollback, reflow,
 styles, modes, input encoding); zordak will own the PTY, window, OpenGL
 renderer, and the user interface around it.
 
-> **Current status:** this repository starts from the [`zoom-gl`](https://github.com/saxeum/zoom-gl)
-> baseline (an OpenGL specimen viewer with FreeType + zoom). The terminal
-> integration is tracked in the GitHub epics and issues on this repository.
+> **Current status:** the app renders a static ANSI sample through libghostty-vt's
+> render state on an OpenGL cell grid (FreeType glyph atlas, background and
+> cursor quads). PTY, keyboard input, and terminal interaction are tracked in
+> the GitHub epics and issues on this repository.
 
 ## Requirements
 
@@ -36,12 +37,10 @@ make lint
 make clean
 ```
 
-Current baseline controls (specimen viewer, to be replaced by terminal input):
+Current app behavior (static sample until input/PTY wiring lands):
 
-- **Ctrl + mouse wheel** — zoom in/out through discrete sizes (12–200 px)
-- **Mouse wheel** — pan vertically; **Shift + mouse wheel** — pan horizontally
-- **Arrow keys** — pan; **Ctrl+0** — reset zoom to 40 px and recenter
-- **Esc** or **Ctrl+Q** — quit
+- Renders the fixed ANSI sample on a window-sized grid (cell metrics from FreeType).
+- **Esc** or **Ctrl+Q** — quit.
 
 Event logging: `make run` passes `--log-events` by default; run `./build/zordak`
 without the flag for normal silent use, or `LOG_EVENTS=0 make run`.
@@ -54,17 +53,23 @@ Useful overrides: `BUILD_TYPE=Release`, `BUILD_DIR=build-release`,
 ```
 CMakeLists.txt              zordak_lib + zordak + tests/tools
 assets/MonofurNerdFontMono-Regular.ttf  font loaded at runtime
-include/zordak/text.hpp    FreeType atlas + textured mesh API
-include/zordak/specimen.hpp shared specimen text
-include/zordak/zoom.hpp    pure zoom-step and pan-clamping helpers
-src/text.cpp                glyph baking, shelf packing, layout, UVs
+include/zordak/text.hpp    FreeType atlas + metrics + textured mesh API
+include/zordak/zoom.hpp    pure zoom-step and pan-clamping helpers (used by tests)
+include/zordak/terminal.hpp RAII libghostty-vt terminal + render state wrapper
+include/zordak/terminal_frame.hpp renderer-ready grid model with resolved colors
+include/zordak/specimen.hpp shared specimen text (atlas/specimen tools)
+src/text.cpp                glyph baking, shelf packing, metrics, layout, UVs
 src/zoom.cpp                zoom levels, pan clamp, center preservation
+src/terminal.cpp            libghostty-vt C API isolation
+src/terminal_frame.cpp      snapshot -> TerminalFrame conversion
 src/gl.hpp / src/gl.cpp     runtime loader for the GL functions used
-src/app.hpp / src/app.cpp   SDL window, input, camera, texture + VBO, draw loop
+src/app.hpp / src/app.cpp   SDL window, terminal grid rendering, input, draw loop
 src/main.cpp                CLI flag parsing and main loop
 tests/test_text.cpp         headless atlas + geometry assertions
 tests/test_zoom.cpp         headless zoom step/clamp/center tests
-tests/test_window.cpp       synthetic events + glReadPixels screen checks
+tests/test_terminal.cpp     headless terminal/render-state wrapper tests
+tests/test_terminal_frame.cpp headless frame conversion/style/color tests
+tests/test_window.cpp       offscreen GL grid, text, cursor pixel checks
 tests/test_atlas.cpp        CLI: dumps the full atlas to PNG
 tests/test_atlas_image.cpp  CLI: reads the dumped PNG back and verifies it
 tests/test_specimen.cpp     CLI: renders the laid-out specimen sheet to PNG

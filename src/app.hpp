@@ -3,22 +3,34 @@
 #include <SDL.h>
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
+#include "zordak/terminal.hpp"
+#include "zordak/terminal_frame.hpp"
 #include "zordak/text.hpp"
-#include "zordak/zoom.hpp"
 
 namespace zordak {
 
 struct AppOptions {
   int window_width = 1200;
   int window_height = 800;
-  int initial_zoom_px = kDefaultZoomPx;
   bool log_events = false;
 };
 
-/// Owns the SDL window, GL context, shaders, mesh/atlas upload, zoom/pan state,
+struct GridVertex {
+  float x;
+  float y;
+  float u;
+  float v;
+  float r;
+  float g;
+  float b;
+  float a;
+};
+
+/// Owns the SDL window, GL context, shaders, terminal grid and font atlas,
 /// and input handling. Used by both the real app and the synthetic-event test.
 class App {
  public:
@@ -33,7 +45,10 @@ class App {
   /// Processes one SDL event. Returns false when the app should quit.
   bool handle_event(const SDL_Event& event);
 
-  /// Handles scale/zoom changes, rebuilds the mesh if needed, and clamps pan.
+  /// Writes raw VT bytes into the terminal (no-op before init or after shutdown).
+  void feed(std::string_view bytes);
+
+  /// Handles scale/font/grid changes and rebuilds the terminal frame and quads.
   bool update(std::string& error);
 
   /// Issues the OpenGL draw for the current state (does not swap buffers).
@@ -44,17 +59,18 @@ class App {
   bool read_pixels(std::vector<std::uint8_t>& rgb, int& width, int& height,
                    std::string& error) const;
 
-  [[nodiscard]] int zoom_px() const { return zoom_px_; }
-  [[nodiscard]] float pan_x() const { return pan_x_; }
-  [[nodiscard]] float pan_y() const { return pan_y_; }
-  [[nodiscard]] int content_width() const { return mesh_.width; }
-  [[nodiscard]] int content_height() const { return mesh_.height; }
-  [[nodiscard]] int current_effective_px() const { return current_effective_px_; }
+  [[nodiscard]] int grid_cols() const { return cols_; }
+  [[nodiscard]] int grid_rows() const { return rows_; }
+  [[nodiscard]] int cell_width() const { return cell_w_; }
+  [[nodiscard]] int cell_height() const { return cell_h_; }
+  [[nodiscard]] int cursor_col() const { return cursor_col_; }
+  [[nodiscard]] int cursor_row() const { return cursor_row_; }
 
  private:
-  bool rebuild_mesh(int pixel_size, std::string& error);
-  void upload_mesh();
-  void update_title();
+  bool load_font(int font_px, std::string& error);
+  bool sync_grid(int font_px, int drawable_width, int drawable_height, std::string& error);
+  void build_vertices();
+  void upload_vertices();
 
   bool log_events_ = false;
   SDL_Window* window_ = nullptr;
@@ -67,21 +83,26 @@ class App {
   unsigned int vao_ = 0;
   unsigned int vbo_ = 0;
   int viewport_uniform_ = -1;
-  int pan_uniform_ = -1;
-  int color_uniform_ = -1;
   int atlas_uniform_ = -1;
 
   std::string font_path_;
-  Mesh mesh_;
-  int current_effective_px_ = 0;
-  int zoom_px_ = kDefaultZoomPx;
-  float pan_x_ = 0.0f;
-  float pan_y_ = 0.0f;
-  bool recenter_pan_ = false;
-  bool ctrl_held_ = false;
-  bool shift_held_ = false;
+  FontAtlas font_;
+  int font_px_ = 0;
+
+  std::unique_ptr<Terminal> terminal_;
+  std::unique_ptr<RenderState> render_state_;
+  TerminalFrame frame_;
+  std::vector<GridVertex> vertices_;
+  int cols_ = 0;
+  int rows_ = 0;
+  int cell_w_ = 0;
+  int cell_h_ = 0;
+  int cursor_col_ = -1;
+  int cursor_row_ = -1;
   int last_drawable_width_ = 0;
   int last_drawable_height_ = 0;
+  bool grid_dirty_ = false;
+  bool ctrl_held_ = false;
 };
 
 }  // namespace zordak
