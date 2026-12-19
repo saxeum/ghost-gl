@@ -97,6 +97,16 @@ if(BUILD_TESTING)
     ZORDAK_TEST_FONT_BOLD="${CMAKE_CURRENT_SOURCE_DIR}/assets/MonofurNerdFontMono-Bold.ttf"
     ZORDAK_TEST_FONT_ITALIC="${CMAKE_CURRENT_SOURCE_DIR}/assets/MonofurNerdFontMono-Italic.ttf")
 
+  # Font-quality invariants: packing health, cell containment, cross-face metric
+  # consistency, the known gamma error, and cache effectiveness. Headless, and
+  # deliberately asserting properties rather than exact coverage values.
+  zordak_test(zordak_font_quality_tests test_font_quality.cpp zordak_lib)
+  target_include_directories(zordak_font_quality_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  target_compile_definitions(zordak_font_quality_tests PRIVATE
+    ZORDAK_TEST_FONT="${CMAKE_CURRENT_SOURCE_DIR}/assets/MonofurNerdFontMono-Regular.ttf"
+    ZORDAK_TEST_FONT_BOLD="${CMAKE_CURRENT_SOURCE_DIR}/assets/MonofurNerdFontMono-Bold.ttf"
+    ZORDAK_TEST_FONT_ITALIC="${CMAKE_CURRENT_SOURCE_DIR}/assets/MonofurNerdFontMono-Italic.ttf")
+
   # Offscreen SDL/OpenGL.
   zordak_test(zordak_input_tests test_input.cpp zordak_app_lib offscreen)
   zordak_test(zordak_render_tests test_render.cpp zordak_app_lib offscreen)
@@ -109,6 +119,20 @@ if(BUILD_TESTING)
     ZORDAK_TEST_BINARY="$<TARGET_FILE:zordak>")
   add_dependencies(zordak_cli_tests zordak)
 endif()
+
+# Font-quality tooling: a metrics report and an on-demand coverage golden. These
+# are developer tools, not test executables — `make test` does not run them (see
+# README "Font quality"). font_metrics is safe to run anywhere; the golden tool
+# is for deliberate before/after comparisons.
+add_executable(font_metrics tools/font_metrics.cpp)
+target_link_libraries(font_metrics PRIVATE zordak_lib)
+target_include_directories(font_metrics PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+enable_warnings(font_metrics)
+
+add_executable(font_quality_golden tools/font_quality_golden.cpp)
+target_link_libraries(font_quality_golden PRIVATE zordak_lib)
+target_include_directories(font_quality_golden PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+enable_warnings(font_quality_golden)
 
 install(TARGETS zordak RUNTIME DESTINATION bin)
 install(FILES

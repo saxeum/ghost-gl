@@ -7,7 +7,7 @@ CTEST ?= ctest
 
 .DEFAULT_GOAL := help
 
-.PHONY: help configure build test run inspect format lint clean
+.PHONY: help configure build test run inspect metrics golden format lint clean
 
 help: ## Show this help message
 	@echo "Usage: make [target] [BUILD_TYPE=Release] [BUILD_DIR=build-x]"
@@ -29,6 +29,16 @@ run: build ## Build and run the OpenGL window (LOG_EVENTS=1 logs SDL events)
 
 inspect: build ## Run one visual suite on screen (SUITE=render|input|layout|session)
 	./$(BUILD_DIR)/zordak_$(SUITE)_tests
+
+metrics: build ## Print font-quality metrics (SIZES=12,16,24,30 FONT=path ATLAS=N)
+	$(if $(FONT),,$(error FONT is required, e.g. FONT=assets/MonofurNerdFontMono-Regular.ttf))
+	./$(BUILD_DIR)/font_metrics --font $(FONT) \
+		$(if $(SIZES),--sizes $(SIZES),) $(if $(ATLAS),--atlas $(ATLAS),)
+
+golden: build ## Write/check a glyph coverage recording (MODE=write|check OUT=path)
+	$(if $(FONT),,$(error FONT is required, e.g. FONT=assets/MonofurNerdFontMono-Regular.ttf))
+	$(if $(OUT),,$(error OUT is required, e.g. OUT=/tmp/coverage.txt))
+	./$(BUILD_DIR)/font_quality_golden --font $(FONT) --$(or $(MODE),check) $(OUT)
 
 format: ## Format sources with clang-format
 	clang-format -i src/*.cpp src/*.hpp include/zordak/*.hpp tests/*.cpp tests/*.hpp
