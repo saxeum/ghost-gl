@@ -10,7 +10,7 @@
 #include "config.hpp"
 #include "gl.hpp"
 #include "input.hpp"
-#include "pty.hpp"
+#include <zordak/pty.hpp>
 
 namespace zordak {
 namespace {

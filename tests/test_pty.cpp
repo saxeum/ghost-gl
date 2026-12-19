@@ -1,7 +1,7 @@
 // POSIX PTY lifecycle: spawn, nonblocking drain, safe writes, winsize updates,
 // child status reporting and cleanup on destruction.
 
-#include "pty.hpp"
+#include <zordak/pty.hpp>
 
 #include <fcntl.h>
 #include <poll.h>

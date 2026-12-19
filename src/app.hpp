@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "config.hpp"
-#include "pty.hpp"
+#include <zordak/pty.hpp>
 #include "zordak/terminal.hpp"
 #include "zordak/terminal_frame.hpp"
 #include "zordak/text.hpp"
