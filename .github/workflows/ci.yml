@@ -27,10 +27,13 @@ jobs:
         run: grep -q "$(cat /opt/ghostty.sha256)" CMakeLists.txt
       - name: Debug zig cache
         run: |
-          du -sh /opt/ghostty-src/.zig-cache /opt/zig-cache /opt/ghostty-src/zig-out
-          ls -la /opt/ghostty-src/zig-out/lib
-          cd /opt/ghostty-src
-          time zig build -Demit-lib-vt -Dtarget=x86_64-linux-gnu -Dcpu=baseline -Doptimize=ReleaseFast
+          bash -c '
+            env | grep -i zig
+            cd /opt/ghostty-src
+            start=$(date +%s)
+            zig build --summary all -Demit-lib-vt -Dtarget=x86_64-linux-gnu -Dcpu=baseline -Doptimize=ReleaseFast
+            echo "zig build took $(( $(date +%s) - start ))s"
+          '
           exit 1
       - name: Configure
         run: >
