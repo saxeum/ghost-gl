@@ -8,36 +8,46 @@
 #include <utility>
 
 #include "gl.hpp"
-#include "zordak/specimen.hpp"
-#include "zordak/zoom.hpp"
 
 namespace zordak {
 namespace {
 
-constexpr float kPanStep = 80.0f;
+constexpr int kTerminalFontPx = 30;
 constexpr std::string_view kFontFile = "MonofurNerdFontMono-Regular.ttf";
+
+// Static ANSI sample for issue #9: colored text, a blue background cell, a
+// border/blank cells, and a cursor parked on a blank cell (zero-based row 5,
+// column 9).
+constexpr std::string_view kTerminalSample =
+    "\x1b[1;32mzordak\x1b[0m \x1b[36mterminal grid\x1b[0m\r\n"
+    "\x1b[44;97m BLUE BG \x1b[0m plain text\r\n"
+    "\x1b[31mred\x1b[0m \x1b[33myellow\x1b[0m \x1b[35mmagenta\x1b[0m\r\n"
+    "\x1b[2mfaint\x1b[0m \x1b[4munderline\x1b[0m \x1b[7minverse\x1b[0m\r\n"
+    "\x1b[6;10H";
 
 constexpr std::string_view kVertexShader = R"GLSL(#version 330 core
 layout(location = 0) in vec2 a_pos;
 layout(location = 1) in vec2 a_uv;
+layout(location = 2) in vec4 a_color;
 uniform vec2 u_viewport;
-uniform vec2 u_pan;
 out vec2 v_uv;
+out vec4 v_color;
 void main() {
-  vec2 clip = (a_pos - u_pan) / u_viewport * 2.0 - 1.0;
+  vec2 clip = a_pos / u_viewport * 2.0 - 1.0;
   gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
   v_uv = a_uv;
+  v_color = a_color;
 }
 )GLSL";
 
 constexpr std::string_view kFragmentShader = R"GLSL(#version 330 core
 in vec2 v_uv;
+in vec4 v_color;
 uniform sampler2D u_atlas;
-uniform vec3 u_color;
 out vec4 frag_color;
 void main() {
   float alpha = texture(u_atlas, v_uv).r;
-  frag_color = vec4(u_color, alpha);
+  frag_color = vec4(v_color.rgb, v_color.a * alpha);
 }
 )GLSL";
 
@@ -54,8 +64,8 @@ float window_scale(SDL_Window* window) {
   return static_cast<float>(drawable_width) / static_cast<float>(window_width);
 }
 
-int effective_pixel_size(int zoom_px, float scale) {
-  return std::max(1, static_cast<int>(std::lround(static_cast<float>(zoom_px) * scale)));
+int effective_pixel_size(int font_px, float scale) {
+  return std::max(1, static_cast<int>(std::lround(static_cast<float>(font_px) * scale)));
 }
 
 const char* window_event_name(Uint8 event) {
@@ -182,13 +192,25 @@ GLuint build_program() {
   return program;
 }
 
+void push_quad(std::vector<GridVertex>& vertices, float x0, float y0, float x1, float y1, float u0,
+               float v0, float u1, float v1, Color color) {
+  const float r = static_cast<float>(color.r) / 255.0f;
+  const float g = static_cast<float>(color.g) / 255.0f;
+  const float b = static_cast<float>(color.b) / 255.0f;
+  vertices.push_back({x0, y0, u0, v0, r, g, b, 1.0f});
+  vertices.push_back({x1, y0, u1, v0, r, g, b, 1.0f});
+  vertices.push_back({x1, y1, u1, v1, r, g, b, 1.0f});
+  vertices.push_back({x0, y0, u0, v0, r, g, b, 1.0f});
+  vertices.push_back({x1, y1, u1, v1, r, g, b, 1.0f});
+  vertices.push_back({x0, y1, u0, v1, r, g, b, 1.0f});
+}
+
 }  // namespace
 
 App::~App() { shutdown(); }
 
 bool App::init(const AppOptions& options, std::string& error) {
   log_events_ = options.log_events;
-  zoom_px_ = options.initial_zoom_px;
 
   // sdl2-compat on Wayland defaults to scale-to-display compatibility mode,
   // which sizes windows in physical pixels and lets them jump between outputs
@@ -253,8 +275,6 @@ bool App::init(const AppOptions& options, std::string& error) {
   }
 
   viewport_uniform_ = static_cast<int>(gl::GetUniformLocation(program_, "u_viewport"));
-  pan_uniform_ = static_cast<int>(gl::GetUniformLocation(program_, "u_pan"));
-  color_uniform_ = static_cast<int>(gl::GetUniformLocation(program_, "u_color"));
   atlas_uniform_ = static_cast<int>(gl::GetUniformLocation(program_, "u_atlas"));
   gl::UseProgram(program_);
   gl::Uniform1i(atlas_uniform_, 0);
@@ -272,20 +292,22 @@ bool App::init(const AppOptions& options, std::string& error) {
   gl::GenBuffers(1, &vbo_);
   gl::BindBuffer(GL_ARRAY_BUFFER, vbo_);
   gl::EnableVertexAttribArray(0);
-  gl::VertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, static_cast<GLsizei>(sizeof(Vertex)), nullptr);
+  gl::VertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, static_cast<GLsizei>(sizeof(GridVertex)),
+                          nullptr);
   gl::EnableVertexAttribArray(1);
-  gl::VertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, static_cast<GLsizei>(sizeof(Vertex)),
-                          reinterpret_cast<void*>(offsetof(Vertex, u)));
+  gl::VertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, static_cast<GLsizei>(sizeof(GridVertex)),
+                          reinterpret_cast<void*>(offsetof(GridVertex, u)));
+  gl::EnableVertexAttribArray(2);
+  gl::VertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, static_cast<GLsizei>(sizeof(GridVertex)),
+                          reinterpret_cast<void*>(offsetof(GridVertex, r)));
 
   gl::Enable(GL_BLEND);
   gl::BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
-  const float scale = window_scale(window_);
-  if (!rebuild_mesh(effective_pixel_size(zoom_px_, scale), error)) {
+  if (!update(error)) {
     shutdown();
     return false;
   }
-  update_title();
   return true;
 }
 
@@ -310,6 +332,11 @@ void App::shutdown() {
   program_ = 0;
   gl_loaded_ = false;
 
+  terminal_.reset();
+  render_state_.reset();
+  frame_ = TerminalFrame{};
+  vertices_.clear();
+
   if (context_ != nullptr) {
     SDL_GL_DeleteContext(context_);
     context_ = nullptr;
@@ -324,43 +351,122 @@ void App::shutdown() {
   }
 }
 
-void App::update_title() {
-  const std::string title = "zordak - " + std::to_string(zoom_px_) + " px";
-  SDL_SetWindowTitle(window_, title.c_str());
-}
-
-void App::upload_mesh() {
-  gl::BindTexture(GL_TEXTURE_2D, atlas_texture_);
-  gl::TexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(GL_R8), mesh_.atlas.width, mesh_.atlas.height,
-                 0, GL_RED, GL_UNSIGNED_BYTE, mesh_.atlas.pixels.data());
-  gl::BindBuffer(GL_ARRAY_BUFFER, vbo_);
-  gl::BufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(mesh_.vertices.size() * sizeof(Vertex)),
-                 mesh_.vertices.data(), GL_STATIC_DRAW);
-}
-
-bool App::rebuild_mesh(int pixel_size, std::string& error) {
-  const int old_width = mesh_.width;
-  const int old_height = mesh_.height;
-  Mesh next;
-  std::string build_error;
-  const int margin = pixel_size;
-  if (!build_text(font_path_, kSpecimenText, pixel_size, margin, next, build_error)) {
-    error = build_error;
+bool App::load_font(int font_px, std::string& error) {
+  if (!build_font_atlas(font_path_, font_px, font_, error)) {
     return false;
   }
-  mesh_ = std::move(next);
-  current_effective_px_ = pixel_size;
-
-  int drawable_width = 0;
-  int drawable_height = 0;
-  SDL_GL_GetDrawableSize(window_, &drawable_width, &drawable_height);
-  preserve_center(last_drawable_width_, last_drawable_height_, drawable_width, drawable_height,
-                  old_width, old_height, mesh_.width, mesh_.height, pan_x_, pan_y_);
-  clamp_pan(pan_x_, pan_y_, drawable_width, drawable_height, mesh_.width, mesh_.height);
-  last_drawable_width_ = drawable_width;
-  last_drawable_height_ = drawable_height;
-  upload_mesh();
+  font_px_ = font_px;
+  // Glyph packing starts at kPad, so the top-left texel is unused padding.
+  // Make it opaque so background quads can sample alpha 1 from it.
+  if (!font_.atlas.pixels.empty()) {
+    font_.atlas.pixels[0] = 255;
+  }
+  gl::BindTexture(GL_TEXTURE_2D, atlas_texture_);
+  gl::TexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(GL_R8), font_.atlas.width, font_.atlas.height,
+                 0, GL_RED, GL_UNSIGNED_BYTE, font_.atlas.pixels.data());
   return true;
+}
+
+bool App::sync_grid(int font_px, int drawable_width, int drawable_height, std::string& error) {
+  if (font_px != font_px_) {
+    if (!load_font(font_px, error)) {
+      return false;
+    }
+  }
+  const int new_cols = std::max(1, drawable_width / std::max(1, font_.cell_width));
+  const int new_rows = std::max(1, drawable_height / std::max(1, font_.line_height));
+  const int new_cell_w = font_.cell_width;
+  const int new_cell_h = font_.line_height;
+
+  if (!terminal_) {
+    terminal_ = std::make_unique<Terminal>(static_cast<std::uint16_t>(new_cols),
+                                           static_cast<std::uint16_t>(new_rows));
+    render_state_ = std::make_unique<RenderState>();
+    terminal_->resize(static_cast<std::uint16_t>(new_cols), static_cast<std::uint16_t>(new_rows),
+                      static_cast<std::uint32_t>(new_cell_w),
+                      static_cast<std::uint32_t>(new_cell_h));
+    terminal_->vt_write(kTerminalSample);
+  } else if (new_cols != cols_ || new_rows != rows_ || new_cell_w != cell_w_ ||
+             new_cell_h != cell_h_) {
+    terminal_->resize(static_cast<std::uint16_t>(new_cols), static_cast<std::uint16_t>(new_rows),
+                      static_cast<std::uint32_t>(new_cell_w),
+                      static_cast<std::uint32_t>(new_cell_h));
+  }
+
+  cols_ = new_cols;
+  rows_ = new_rows;
+  cell_w_ = new_cell_w;
+  cell_h_ = new_cell_h;
+
+  render_state_->update(*terminal_);
+  frame_ = TerminalFrame::from_snapshot(render_state_->snapshot());
+  cursor_col_ = frame_.cursor.viewport_has_value ? static_cast<int>(frame_.cursor.x) : -1;
+  cursor_row_ = frame_.cursor.viewport_has_value ? static_cast<int>(frame_.cursor.y) : -1;
+
+  build_vertices();
+  upload_vertices();
+  return true;
+}
+
+void App::build_vertices() {
+  vertices_.clear();
+  if (font_.atlas.width <= 0 || font_.atlas.height <= 0 || frame_.grid.empty()) {
+    return;
+  }
+  const auto atlas_w = static_cast<float>(font_.atlas.width);
+  const auto atlas_h = static_cast<float>(font_.atlas.height);
+  const float solid_u = 0.5f / atlas_w;
+  const float solid_v = 0.5f / atlas_h;
+  const Color cursor_color = frame_.colors.cursor.value_or(frame_.colors.foreground);
+
+  vertices_.reserve(frame_.grid.size() * static_cast<std::size_t>(cols_) * 12);
+  for (const FrameRow& row : frame_.grid) {
+    if (row.viewport_y < 0 || row.viewport_y >= rows_) {
+      continue;
+    }
+    const float py0 = static_cast<float>(row.viewport_y * cell_h_);
+    const float py1 = py0 + static_cast<float>(cell_h_);
+    for (std::size_t col = 0; col < row.cells.size() && col < static_cast<std::size_t>(cols_);
+         ++col) {
+      const FrameCell& cell = row.cells[col];
+      const auto x0 = static_cast<float>(static_cast<int>(col) * cell_w_);
+      const auto x1 = x0 + static_cast<float>(cell_w_);
+      const bool is_cursor = frame_.cursor.visible && frame_.cursor.viewport_has_value &&
+                             static_cast<int>(col) == cursor_col_ && row.viewport_y == cursor_row_;
+      // Every cell gets a background quad sampled from the opaque texel.
+      push_quad(vertices_, x0, py0, x1, py1, solid_u, solid_v, solid_u, solid_v,
+                is_cursor ? cursor_color : cell.bg);
+
+      if (cell.width != CellWidth::Narrow || cell.graphemes.size() != 1) {
+        continue;
+      }
+      const auto code = static_cast<unsigned char>(cell.graphemes[0]);
+      if (code < static_cast<unsigned char>(kFirstAscii) ||
+          code > static_cast<unsigned char>(kLastAscii)) {
+        continue;
+      }
+      const Glyph& glyph =
+          font_.glyphs[static_cast<std::size_t>(code) - static_cast<std::size_t>(kFirstAscii)];
+      if (glyph.width <= 0 || glyph.height <= 0) {
+        continue;
+      }
+      const auto gx0 = x0 + static_cast<float>(glyph.bitmap_left);
+      const auto gy0 = py0 + static_cast<float>(font_.ascent - glyph.bitmap_top);
+      const auto gx1 = gx0 + static_cast<float>(glyph.width);
+      const auto gy1 = gy0 + static_cast<float>(glyph.height);
+      const float u0 = static_cast<float>(glyph.atlas_x) / atlas_w;
+      const float v0 = static_cast<float>(glyph.atlas_y) / atlas_h;
+      const float u1 = static_cast<float>(glyph.atlas_x + glyph.width) / atlas_w;
+      const float v1 = static_cast<float>(glyph.atlas_y + glyph.height) / atlas_h;
+      push_quad(vertices_, gx0, gy0, gx1, gy1, u0, v0, u1, v1, is_cursor ? cell.bg : cell.fg);
+    }
+  }
+}
+
+void App::upload_vertices() {
+  gl::BindBuffer(GL_ARRAY_BUFFER, vbo_);
+  gl::BufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices_.size() * sizeof(GridVertex)),
+                 vertices_.data(), GL_STATIC_DRAW);
 }
 
 bool App::handle_event(const SDL_Event& event) {
@@ -370,115 +476,43 @@ bool App::handle_event(const SDL_Event& event) {
   if (event.type == SDL_QUIT) {
     return false;
   }
-
-  const float pan_step = kPanStep * window_scale(window_);
-
   if (event.type == SDL_KEYUP) {
     const SDL_Scancode sc = event.key.keysym.scancode;
     if (sc == SDL_SCANCODE_LCTRL || sc == SDL_SCANCODE_RCTRL) {
       ctrl_held_ = false;
-    } else if (sc == SDL_SCANCODE_LSHIFT || sc == SDL_SCANCODE_RSHIFT) {
-      shift_held_ = false;
     }
     return true;
   }
-
   if (event.type == SDL_KEYDOWN) {
     const SDL_Keysym& key = event.key.keysym;
     if (key.scancode == SDL_SCANCODE_LCTRL || key.scancode == SDL_SCANCODE_RCTRL) {
       ctrl_held_ = true;
-    } else if (key.scancode == SDL_SCANCODE_LSHIFT || key.scancode == SDL_SCANCODE_RSHIFT) {
-      shift_held_ = true;
     }
     const bool ctrl = ctrl_held_ || ((key.mod | SDL_GetModState()) & KMOD_CTRL) != 0;
-    const bool reset_key = key.sym == SDLK_0 || key.sym == SDLK_KP_0 || key.sym == SDLK_o ||
-                           key.scancode == SDL_SCANCODE_0 || key.scancode == SDL_SCANCODE_KP_0 ||
-                           key.scancode == SDL_SCANCODE_O;
     if (key.sym == SDLK_ESCAPE || (ctrl && key.sym == SDLK_q)) {
       return false;
-    }
-    if (ctrl && reset_key) {
-      if (log_events_) {
-        std::fprintf(stderr, "[action] reset zoom %d -> %d, pan was (%.1f, %.1f)\n", zoom_px_,
-                     kDefaultZoomPx, pan_x_, pan_y_);
-        std::fflush(stderr);
-      }
-      zoom_px_ = kDefaultZoomPx;
-      recenter_pan_ = true;
-      update_title();
-      return true;
-    }
-    if (key.sym == SDLK_LEFT) {
-      pan_x_ -= pan_step;
-    } else if (key.sym == SDLK_RIGHT) {
-      pan_x_ += pan_step;
-    } else if (key.sym == SDLK_UP) {
-      pan_y_ -= pan_step;
-    } else if (key.sym == SDLK_DOWN) {
-      pan_y_ += pan_step;
-    }
-    return true;
-  }
-
-  if (event.type == SDL_MOUSEWHEEL) {
-    auto wheel_x = static_cast<float>(event.wheel.x);
-    auto wheel_y = static_cast<float>(event.wheel.y);
-    // sdl2-compat's SDL_PushEvent path leaves the integer wheel fields zero and
-    // fills only preciseX/preciseY. Fall back to the precise values when needed.
-    if (wheel_x == 0.0f) {
-      wheel_x = event.wheel.preciseX;
-    }
-    if (wheel_y == 0.0f) {
-      wheel_y = event.wheel.preciseY;
-    }
-    if (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) {
-      wheel_x = -wheel_x;
-      wheel_y = -wheel_y;
-    }
-    const SDL_Keymod mod = SDL_GetModState();
-    const bool ctrl = ctrl_held_ || ((mod & KMOD_CTRL) != 0);
-    const bool shift = shift_held_ || ((mod & KMOD_SHIFT) != 0);
-    if (ctrl) {
-      if (wheel_y > 0.0f) {
-        zoom_px_ = next_zoom(zoom_px_);
-      } else if (wheel_y < 0.0f) {
-        zoom_px_ = previous_zoom(zoom_px_);
-      }
-      update_title();
-    } else if (shift) {
-      pan_x_ -= (wheel_y != 0.0f ? wheel_y : wheel_x) * pan_step;
-    } else {
-      pan_x_ -= wheel_x * pan_step;
-      pan_y_ -= wheel_y * pan_step;
     }
   }
   return true;
 }
 
 bool App::update(std::string& error) {
-  const float scale = window_scale(window_);
-  const int target_effective_px = effective_pixel_size(zoom_px_, scale);
-  if (target_effective_px != current_effective_px_) {
-    if (!rebuild_mesh(target_effective_px, error)) {
-      return false;
-    }
-  }
-
   int drawable_width = 0;
   int drawable_height = 0;
   SDL_GL_GetDrawableSize(window_, &drawable_width, &drawable_height);
+  if (drawable_width <= 0 || drawable_height <= 0) {
+    return true;
+  }
+  const int font_px = effective_pixel_size(kTerminalFontPx, window_scale(window_));
+  if (terminal_ && font_px == font_px_ && drawable_width == last_drawable_width_ &&
+      drawable_height == last_drawable_height_) {
+    return true;
+  }
+  if (!sync_grid(font_px, drawable_width, drawable_height, error)) {
+    return false;
+  }
   last_drawable_width_ = drawable_width;
   last_drawable_height_ = drawable_height;
-  if (recenter_pan_) {
-    center_pan(pan_x_, pan_y_, drawable_width, drawable_height, mesh_.width, mesh_.height);
-    if (log_events_) {
-      std::fprintf(stderr, "[action] recentered pan=(%.1f, %.1f) viewport=%dx%d content=%dx%d\n",
-                   pan_x_, pan_y_, drawable_width, drawable_height, mesh_.width, mesh_.height);
-      std::fflush(stderr);
-    }
-    recenter_pan_ = false;
-  }
-  clamp_pan(pan_x_, pan_y_, drawable_width, drawable_height, mesh_.width, mesh_.height);
   return true;
 }
 
@@ -494,12 +528,10 @@ void App::draw() {
   gl::UseProgram(program_);
   gl::Uniform2f(viewport_uniform_, static_cast<float>(drawable_width),
                 static_cast<float>(drawable_height));
-  gl::Uniform2f(pan_uniform_, pan_x_, pan_y_);
-  gl::Uniform3f(color_uniform_, 0.95f, 0.95f, 0.90f);
   gl::ActiveTexture(GL_TEXTURE0);
   gl::BindTexture(GL_TEXTURE_2D, atlas_texture_);
   gl::BindVertexArray(vao_);
-  gl::DrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(mesh_.vertices.size()));
+  gl::DrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices_.size()));
 }
 
 void App::present() { SDL_GL_SwapWindow(window_); }
