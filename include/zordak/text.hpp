@@ -73,8 +73,17 @@ class GlyphCache {
 
   /// The FreeType loading flags the cache rasterises glyphs with, including the
   /// hinting target policy. Exposed so a test can assert the pipeline uses the
-  /// intended mode without duplicating the constant (issue #52).
+  /// intended mode without duplicating the constant.
   [[nodiscard]] static long load_flags();
+
+  /// The TrueType interpreter version this cache is actually using (the default
+  /// if the build rejected the aggressive one). Interpreter version is the lever
+  /// for small-size sharpness; see src/text.cpp.
+  [[nodiscard]] long interpreter_version() const;
+
+  /// The interpreter version the policy selects for a pixel size, so a test can
+  /// assert the size threshold without duplicating it.
+  [[nodiscard]] static long interpreter_version_for_size(int pixel_size);
 
   [[nodiscard]] int atlas_width() const;
   [[nodiscard]] int atlas_height() const;

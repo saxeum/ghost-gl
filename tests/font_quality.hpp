@@ -13,6 +13,7 @@
 
 #include <ft2build.h>
 #include FT_FREETYPE_H
+#include FT_MODULE_H
 
 #include <algorithm>
 #include <chrono>
@@ -353,6 +354,176 @@ inline constexpr int kSoftHigh = 208;
   FT_Done_Face(face);
   FT_Done_FreeType(library);
   return stats;
+}
+
+// ---------------------------------------------------------------------------
+// Interpreter version (the small-size sharpness lever). The TrueType bytecode
+// interpreter is a driver-global property; older versions grid-fit stems harder,
+// so the same face and size renders with harder edges. This measures the axis the
+// loading-target table above cannot see.
+// ---------------------------------------------------------------------------
+
+/// The versions worth comparing: FreeType's default, the aggressive grid-fitter
+/// many distros kept for small text, and its predecessor.
+inline constexpr FT_UInt kInterpreterVersions[] = {40, 38, 35};
+
+struct InterpreterStats {
+  bool ok = false;
+  FT_UInt requested = 0;          ///< the version asked for
+  FT_UInt in_effect = 0;          ///< the version the build actually applied
+  double edge_gradient = 0.0;     ///< mean |coverage delta| across ink boundaries
+  double mean_coverage = 0.0;     ///< average coverage over ink (weight proxy)
+  double solid_fraction = 0.0;    ///< share of ink pixels at full coverage
+  double partial_fraction = 0.0;  ///< share of ink pixels that are partly see-through
+  int max_width = 0;
+  int max_height = 0;
+};
+
+/// Set an interpreter version on a fresh library and measure printable ASCII.
+/// `gamma` shapes coverage before measuring (1.0 = as rendered); it is how the
+/// weight-matched comparison below removes "bolder" from "sharper".
+[[nodiscard]] inline InterpreterStats measure_interpreter_version(const std::string& path,
+                                                                  int pixel_size, FT_UInt version,
+                                                                  std::string& error,
+                                                                  double gamma = 1.0) {
+  InterpreterStats stats;
+  stats.requested = version;
+  FT_Library library = nullptr;
+  if (FT_Init_FreeType(&library) != 0) {
+    error = "FreeType initialisation failed";
+    return stats;
+  }
+  FT_UInt wanted = version;
+  if (FT_Property_Set(library, "truetype", "interpreter-version", &wanted) != 0) {
+    error = "interpreter version " + std::to_string(version) + " unavailable";
+    FT_Done_FreeType(library);
+    return stats;
+  }
+  stats.in_effect = wanted;
+  FT_Face face = nullptr;
+  if (FT_New_Face(library, path.c_str(), 0, &face) != 0) {
+    error = "cannot open font: " + path;
+    FT_Done_FreeType(library);
+    return stats;
+  }
+  if (FT_Set_Pixel_Sizes(face, 0, static_cast<FT_UInt>(pixel_size)) != 0) {
+    error = "cannot set pixel size";
+    FT_Done_Face(face);
+    FT_Done_FreeType(library);
+    return stats;
+  }
+
+  std::uint64_t ink = 0;
+  std::uint64_t coverage = 0;
+  std::uint64_t solid_pixels = 0;
+  double gradient = 0.0;
+  for (unsigned long code = 33; code <= 126; ++code) {
+    const FT_UInt index = FT_Get_Char_Index(face, code);
+    if (index == 0) continue;
+    if (FT_Load_Glyph(face, index, FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL) != 0) continue;
+    const FT_GlyphSlot slot = face->glyph;
+    const int width = static_cast<int>(slot->bitmap.width);
+    const int height = static_cast<int>(slot->bitmap.rows);
+    stats.max_width = std::max(stats.max_width, width);
+    stats.max_height = std::max(stats.max_height, height);
+    const int pitch = slot->bitmap.pitch >= 0 ? slot->bitmap.pitch : -slot->bitmap.pitch;
+    const auto at = [&](int row, int col) -> double {
+      if (row < 0 || col < 0 || row >= height || col >= width) return 0.0;
+      const double raw =
+          static_cast<double>(slot->bitmap.buffer[static_cast<std::ptrdiff_t>(row) * pitch + col]);
+      return gamma == 1.0 ? raw : std::pow(raw / 255.0, gamma) * 255.0;
+    };
+    for (int row = 0; row < height; ++row) {
+      for (int col = 0; col < width; ++col) {
+        const double v = at(row, col);
+        if (v > 0) {
+          ++ink;
+          coverage += static_cast<std::uint64_t>(v);
+          // A coverage sample below fully-solid is partly see-through: the grey
+          // fuzz around a stem. Counting pixels (not weight) needs no normalisation.
+          if (v >= 230.0) {
+            ++solid_pixels;
+          }
+        }
+        gradient += std::fabs(v - at(row, col + 1)) + std::fabs(v - at(row + 1, col));
+      }
+    }
+  }
+  stats.edge_gradient = ink ? gradient / (2.0 * static_cast<double>(ink)) : 0.0;
+  stats.mean_coverage = ink ? static_cast<double>(coverage) / static_cast<double>(ink) : 0.0;
+  stats.solid_fraction = ink ? static_cast<double>(solid_pixels) / static_cast<double>(ink) : 0.0;
+  stats.partial_fraction =
+      ink ? static_cast<double>(ink - solid_pixels) / static_cast<double>(ink) : 0.0;
+  stats.ok = true;
+  FT_Done_Face(face);
+  FT_Done_FreeType(library);
+  return stats;
+}
+
+/// A single glyph rasterised straight from FreeType at a chosen interpreter
+/// version, in the renderer's own layout terms, for texel-for-texel comparison
+/// against the screen.
+struct RawGlyph {
+  bool ok = false;
+  int width = 0;
+  int height = 0;
+  int left = 0;  ///< bitmap_left
+  int top = 0;   ///< bitmap_top
+  int ascent = 0;
+  int version = 0;
+  std::vector<std::uint8_t> pixels;  ///< width*height coverage samples
+};
+
+[[nodiscard]] inline RawGlyph rasterize_raw_glyph(const std::string& path, int pixel_size,
+                                                  std::uint32_t version, char glyph,
+                                                  std::string& error) {
+  RawGlyph out;
+  FT_Library library = nullptr;
+  if (FT_Init_FreeType(&library) != 0) {
+    error = "FreeType initialisation failed";
+    return out;
+  }
+  FT_UInt wanted = version;
+  (void)FT_Property_Set(library, "truetype", "interpreter-version", &wanted);
+  FT_Face face = nullptr;
+  if (FT_New_Face(library, path.c_str(), 0, &face) != 0) {
+    error = "cannot open font: " + path;
+    FT_Done_FreeType(library);
+    return out;
+  }
+  if (FT_Set_Pixel_Sizes(face, 0, static_cast<FT_UInt>(pixel_size)) != 0) {
+    error = "cannot set pixel size";
+    FT_Done_Face(face);
+    FT_Done_FreeType(library);
+    return out;
+  }
+  out.version = static_cast<int>(wanted);
+  out.ascent = static_cast<int>(face->size->metrics.ascender >> 6);
+  const FT_UInt index = FT_Get_Char_Index(face, static_cast<unsigned long>(glyph));
+  if (index == 0 || FT_Load_Glyph(face, index, FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL) != 0) {
+    error = "cannot load glyph";
+    FT_Done_Face(face);
+    FT_Done_FreeType(library);
+    return out;
+  }
+  const FT_GlyphSlot slot = face->glyph;
+  out.width = static_cast<int>(slot->bitmap.width);
+  out.height = static_cast<int>(slot->bitmap.rows);
+  out.left = slot->bitmap_left;
+  out.top = slot->bitmap_top;
+  const int pitch = slot->bitmap.pitch >= 0 ? slot->bitmap.pitch : -slot->bitmap.pitch;
+  out.pixels.assign(static_cast<std::size_t>(out.width) * static_cast<std::size_t>(out.height), 0);
+  for (int row = 0; row < out.height; ++row) {
+    for (int col = 0; col < out.width; ++col) {
+      const auto dst = static_cast<std::size_t>(row) * static_cast<std::size_t>(out.width) +
+                       static_cast<std::size_t>(col);
+      out.pixels[dst] = slot->bitmap.buffer[static_cast<std::ptrdiff_t>(row) * pitch + col];
+    }
+  }
+  out.ok = true;
+  FT_Done_Face(face);
+  FT_Done_FreeType(library);
+  return out;
 }
 
 // ---------------------------------------------------------------------------
