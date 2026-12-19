@@ -45,9 +45,9 @@ configure_file(
   ${CMAKE_CURRENT_BINARY_DIR}/MonofurNerdFontMono-Regular.ttf
   COPYONLY)
 
-add_library(zordak_lib src/text.cpp src/zoom.cpp)
+add_library(zordak_lib src/text.cpp src/zoom.cpp src/terminal.cpp)
 target_include_directories(zordak_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(zordak_lib PRIVATE PkgConfig::FREETYPE)
+target_link_libraries(zordak_lib PRIVATE PkgConfig::FREETYPE ${GHOSTTY_VT_STATIC_TARGET})
 enable_warnings(zordak_lib)
 
 add_library(zordak_app_lib STATIC src/app.cpp src/gl.cpp)
@@ -110,6 +110,11 @@ if(BUILD_TESTING)
   target_link_libraries(zordak_vt_smoke PRIVATE ${GHOSTTY_VT_STATIC_TARGET})
   enable_warnings(zordak_vt_smoke)
   add_test(NAME zordak_vt_smoke COMMAND zordak_vt_smoke)
+
+  add_executable(zordak_terminal_tests tests/test_terminal.cpp)
+  target_link_libraries(zordak_terminal_tests PRIVATE zordak_lib)
+  enable_warnings(zordak_terminal_tests)
+  add_test(NAME zordak_terminal_tests COMMAND zordak_terminal_tests)
 endif()
 
 install(TARGETS zordak RUNTIME DESTINATION bin)
