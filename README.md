@@ -5,10 +5,11 @@ OpenGL). Ghostty owns the terminal state (parsing, grid, scrollback, reflow,
 styles, modes, input encoding); zordak will own the PTY, window, OpenGL
 renderer, and the user interface around it.
 
-> **Current status:** the app spawns the user's shell on a POSIX PTY and renders
-> its libghostty-vt terminal state on an OpenGL cell grid (FreeType glyph atlas,
-> background runs, styles, and cursor shapes). Keyboard/mouse input is not wired
-> yet; terminal interaction is tracked in the GitHub epics and issues.
+> **Current status:** the app spawns the user's shell on a POSIX PTY, renders its
+> libghostty-vt terminal state on an OpenGL cell grid (FreeType glyph atlas,
+> background runs, styles, and cursor shapes), and encodes keyboard input via
+> libghostty-vt's key encoder (including Kitty keyboard protocol). Mouse input,
+> selection, and scrollback navigation are tracked in the GitHub epics/issues.
 
 ## Requirements
 
@@ -29,7 +30,8 @@ make             # configure + build
 make run         # open the window (logs SDL events; LOG_EVENTS=0 make run silences)
 make test        # headless tests + atlas/specimen dump checks
 make event-test  # synthetic SDL event + framebuffer test (offscreen)
-make watch-events # same synthetic event test visibly (WATCH_DELAY_MS=100 default)
+make watch-events # same synthetic event test visibly (WATCH_DELAY_MS=250 default)
+make watch-keyboard # synthetic keyboard-to-PTY watch run (WATCH_DELAY_MS=250)
 make atlas       # write build/atlas_<SIZE>.png (default SIZE=120)
 make specimen    # write build/specimen_<SPECIMEN_SIZE>.png (default 40)
 make format
@@ -42,8 +44,12 @@ Current app behavior:
 - Launches the user's shell (`$SHELL`, passwd fallback, `/bin/sh`) on a PTY and
   displays prompt/output live; window title follows OSC title changes. Window
   resize reflows the grid and updates the PTY winsize (clamped to at least 1x1).
-- **Esc** or **Ctrl+Q** — quit.
-- Keyboard/mouse input, zoom, and scrollback navigation arrive in later issues.
+- Keyboard input (typing, Enter/Backspace/Tab/Esc, arrows/Home/End/Page keys,
+  Ctrl/Alt/Super combos, UTF-8 text, Kitty keyboard protocol) is encoded through
+  libghostty-vt and written to the PTY. Plain Esc and Ctrl+Q go to programs
+  (useful for `vim`, `cat`).
+- **Ctrl+Shift+Q** — quit the app.
+- Mouse input, zoom, and scrollback navigation arrive in later issues.
 
 Event logging: `make run` passes `--log-events` by default; run `./build/zordak`
 without the flag for normal silent use, or `LOG_EVENTS=0 make run`.
@@ -66,6 +72,7 @@ src/zoom.cpp                zoom levels, pan clamp, center preservation
 src/terminal.cpp            libghostty-vt C API isolation
 src/terminal_frame.cpp      snapshot -> TerminalFrame conversion
 src/pty.hpp / src/pty.cpp   POSIX PTY spawn, nonblocking I/O, resize, reaping
+src/input.hpp / src/input.cpp SDL keyboard/text event -> KeyEvent mapping
 src/gl.hpp / src/gl.cpp     runtime loader for the GL functions used
 src/app.hpp / src/app.cpp   SDL window, terminal grid rendering, input, draw loop
 src/main.cpp                CLI flag parsing and main loop
@@ -77,6 +84,7 @@ tests/test_window.cpp       offscreen GL grid, text, cursor pixel checks
 tests/test_pty.cpp          PTY spawn/read/write/resize/status tests
 tests/test_app_pty.cpp      offscreen app + PTY shell output/title/DSR tests
 tests/test_resize.cpp       window resize/reflow, PTY winsize, 1x1 clamp tests
+tests/test_keyboard.cpp     SDL key encoding + PTY keyboard integration tests
 tests/test_atlas.cpp        CLI: dumps the full atlas to PNG
 tests/test_atlas_image.cpp  CLI: reads the dumped PNG back and verifies it
 tests/test_specimen.cpp     CLI: renders the laid-out specimen sheet to PNG

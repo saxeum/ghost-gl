@@ -92,6 +92,8 @@ class App {
   bool load_font(int font_px, std::string& error);
   bool sync_grid(int font_px, int drawable_width, int drawable_height, std::string& error);
   void install_terminal_callbacks();
+  void write_to_pty(std::string_view bytes);
+  void send_key_event(const KeyEvent& event);
   void refresh_frame();
   void build_vertices();
   void upload_vertices();
@@ -133,7 +135,8 @@ class App {
   int last_drawable_width_ = 0;
   int last_drawable_height_ = 0;
   bool grid_dirty_ = false;
-  bool ctrl_held_ = false;
+  bool suppress_text_input_ = false;
+  KeyEncoder key_encoder_;
 };
 
 }  // namespace zordak

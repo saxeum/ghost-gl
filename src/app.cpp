@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "gl.hpp"
+#include "input.hpp"
 #include "pty.hpp"
 
 namespace zordak {
@@ -132,6 +133,9 @@ void log_event(const SDL_Event& event) {
                    event.type == SDL_MOUSEBUTTONDOWN ? "MOUSEDOWN" : "MOUSEUP",
                    static_cast<unsigned>(event.button.button), event.button.x, event.button.y,
                    static_cast<unsigned>(event.button.clicks));
+      break;
+    case SDL_TEXTINPUT:
+      std::fprintf(stderr, "[event] TEXTINPUT text='%s'\n", event.text.text);
       break;
     case SDL_WINDOWEVENT:
       std::fprintf(stderr, "[event] WINDOW %s (%u) data1=%d data2=%d\n",
@@ -345,6 +349,7 @@ bool App::init(const AppOptions& options, std::string& error) {
   SDL_GL_MakeCurrent(window_, context_);
   SDL_GL_SetSwapInterval(1);
   SDL_RaiseWindow(window_);
+  SDL_StartTextInput();
   if (log_events_) {
     std::fprintf(stderr, "zordak: window id=%u focused=%d, logging SDL events\n",
                  static_cast<unsigned>(SDL_GetWindowID(window_)),
@@ -438,6 +443,7 @@ void App::shutdown() {
     context_ = nullptr;
   }
   if (window_ != nullptr) {
+    SDL_StopTextInput();
     SDL_DestroyWindow(window_);
     window_ = nullptr;
   }
@@ -463,17 +469,39 @@ bool App::load_font(int font_px, std::string& error) {
   return true;
 }
 
+void App::write_to_pty(std::string_view bytes) {
+  if (!pty_ || !pty_->open() || bytes.empty()) {
+    return;
+  }
+  std::string write_error;
+  if (!pty_->write(bytes, write_error) && log_events_) {
+    std::fprintf(stderr, "zordak: pty write failed: %s\n", write_error.c_str());
+    std::fflush(stderr);
+  }
+}
+
+void App::send_key_event(const KeyEvent& event) {
+  if (!terminal_ || !pty_ || !pty_->open()) {
+    return;
+  }
+  key_encoder_.sync_from_terminal(*terminal_);
+  const std::string bytes = key_encoder_.encode(event);
+  if (bytes.empty()) {
+    return;
+  }
+  if (log_events_) {
+    std::fprintf(stderr, "[key] send %zu byte(s):", bytes.size());
+    for (const unsigned char byte : bytes) {
+      std::fprintf(stderr, " %02x", byte);
+    }
+    std::fprintf(stderr, "\n");
+    std::fflush(stderr);
+  }
+  write_to_pty(bytes);
+}
+
 void App::install_terminal_callbacks() {
-  terminal_->set_write_pty_callback([this](std::string_view data) {
-    if (!pty_ || !pty_->open()) {
-      return;
-    }
-    std::string write_error;
-    if (!pty_->write(data, write_error) && log_events_) {
-      std::fprintf(stderr, "zordak: pty write failed: %s\n", write_error.c_str());
-      std::fflush(stderr);
-    }
-  });
+  terminal_->set_write_pty_callback([this](std::string_view data) { write_to_pty(data); });
   terminal_->set_bell_callback([this]() {
     ++bell_count_;
     if (log_events_) {
@@ -699,22 +727,30 @@ bool App::handle_event(const SDL_Event& event) {
   if (event.type == SDL_QUIT) {
     return false;
   }
-  if (event.type == SDL_KEYUP) {
-    const SDL_Scancode sc = event.key.keysym.scancode;
-    if (sc == SDL_SCANCODE_LCTRL || sc == SDL_SCANCODE_RCTRL) {
-      ctrl_held_ = false;
+  if (event.type == SDL_TEXTINPUT) {
+    if (!suppress_text_input_) {
+      send_key_event(map_sdl_text_event(event.text));
     }
     return true;
   }
+  if (event.type == SDL_KEYUP) {
+    suppress_text_input_ = false;
+    send_key_event(map_sdl_key_event(event.key, true));
+    return true;
+  }
   if (event.type == SDL_KEYDOWN) {
-    const SDL_Keysym& key = event.key.keysym;
-    if (key.scancode == SDL_SCANCODE_LCTRL || key.scancode == SDL_SCANCODE_RCTRL) {
-      ctrl_held_ = true;
-    }
-    const bool ctrl = ctrl_held_ || ((key.mod | SDL_GetModState()) & KMOD_CTRL) != 0;
-    if (key.sym == SDLK_ESCAPE || (ctrl && key.sym == SDLK_q)) {
+    if (is_quit_shortcut(event.key)) {
       return false;
     }
+    const KeyEvent key_event = map_sdl_key_event(event.key, false);
+    const bool text_mod = has_text_modifier(key_event.mods);
+    suppress_text_input_ = text_mod;
+    if (is_printable_key(key_event.key) && !text_mod) {
+      // Printable keys are delivered through SDL_TEXTINPUT/IME.
+      return true;
+    }
+    send_key_event(key_event);
+    return true;
   }
   return true;
 }
