@@ -189,15 +189,82 @@ int main(int argc, char** argv) {
   expect(neighbor_color == blank_color, "cell right of cursor is default background");
 
   // A second frame of the static sample renders identically.
-  std::vector<std::uint8_t> second_rgb;
-  int second_width = 0;
-  int second_height = 0;
-  if (!render_frame(app, watch, "second grid frame", second_rgb, second_width, second_height,
-                    error)) {
-    std::fprintf(stderr, "second render failed: %s\n", error.c_str());
+  {
+    std::vector<std::uint8_t> second_rgb;
+    int second_width = 0;
+    int second_height = 0;
+    if (!render_frame(app, watch, "second grid frame", second_rgb, second_width, second_height,
+                      error)) {
+      std::fprintf(stderr, "second render failed: %s\n", error.c_str());
+      return 1;
+    }
+    expect(second_rgb == rgb, "static sample renders identically");
+  }
+
+  // Live VT write: clear the screen and replace it with new colored text,
+  // moving the cursor to row 2, col 6.
+  app.feed("\x1b[2J\x1b[H\x1b[1;33mhello\x1b[0m \x1b[7;32minverse\x1b[0m\r\nline two\x1b[3;7H");
+  std::vector<std::uint8_t> live_rgb;
+  int live_width = 0;
+  int live_height = 0;
+  if (!render_frame(app, watch, "live VT write", live_rgb, live_width, live_height, error)) {
+    std::fprintf(stderr, "live VT render failed: %s\n", error.c_str());
     return 1;
   }
-  expect(second_rgb == rgb, "static sample renders identically");
+  expect(app.cursor_col() == 6 && app.cursor_row() == 2, "live VT cursor at row 2 col 6");
+  Rgb live_cursor;
+  expect(uniform_cell(live_rgb, live_width, live_height, app.cursor_col(), app.cursor_row(), cell_w,
+                      cell_h, live_cursor),
+         "live cursor cell is a solid block");
+  expect(live_cursor == cursor_color, "live cursor uses cursor color");
+  Rgb old_cursor;
+  expect(uniform_cell(live_rgb, live_width, live_height, 9, 5, cell_w, cell_h, old_cursor),
+         "old cursor cell is uniform again");
+  expect(old_cursor == blank_color, "old cursor cell returned to background");
+  expect(ink_pixels(live_rgb, live_width, live_height, 0, 0, cell_w, cell_h, blank_color) > 0,
+         "live text cell contains glyph pixels");
+  expect(pixel_at(live_rgb, live_width, 2, cell_h + 2) == blank_color,
+         "cleared blue background cell is default background");
+
+  // Alternate screen: magenta background cell and cursor on row 3, col 11.
+  app.feed("\x1b[?1049h\x1b[2J\x1b[H\x1b[45;97malt \x1b[0m\x1b[4;12H");
+  std::vector<std::uint8_t> alt_rgb;
+  int alt_width = 0;
+  int alt_height = 0;
+  if (!render_frame(app, watch, "alternate screen", alt_rgb, alt_width, alt_height, error)) {
+    std::fprintf(stderr, "alternate screen render failed: %s\n", error.c_str());
+    return 1;
+  }
+  expect(app.cursor_col() == 11 && app.cursor_row() == 3, "alternate cursor at row 3 col 11");
+  Rgb alt_bg;
+  expect(uniform_cell(alt_rgb, alt_width, alt_height, 3, 0, cell_w, cell_h, alt_bg),
+         "alternate screen magenta cell is uniform");
+  expect(!(alt_bg == blank_color) && alt_bg.r > alt_bg.g && alt_bg.b > alt_bg.g,
+         "alternate magenta background");
+  Rgb alt_cursor;
+  expect(uniform_cell(alt_rgb, alt_width, alt_height, app.cursor_col(), app.cursor_row(), cell_w,
+                      cell_h, alt_cursor),
+         "alternate cursor cell is solid");
+  expect(alt_cursor == cursor_color, "alternate cursor uses cursor color");
+
+  // Switch back to the primary screen; its content and cursor are restored.
+  app.feed("\x1b[?1049l");
+  std::vector<std::uint8_t> restored_rgb;
+  int restored_width = 0;
+  int restored_height = 0;
+  if (!render_frame(app, watch, "primary screen restored", restored_rgb, restored_width,
+                    restored_height, error)) {
+    std::fprintf(stderr, "primary restore render failed: %s\n", error.c_str());
+    return 1;
+  }
+  expect(app.cursor_col() == 6 && app.cursor_row() == 2, "primary cursor restored");
+  expect(pixel_at(restored_rgb, restored_width, 3 * cell_w + 2, 2) == blank_color,
+         "alternate magenta background is gone on primary");
+  Rgb restored_cursor;
+  expect(uniform_cell(restored_rgb, restored_width, restored_height, app.cursor_col(),
+                      app.cursor_row(), cell_w, cell_h, restored_cursor),
+         "restored cursor cell is solid");
+  expect(restored_cursor == cursor_color, "restored cursor uses cursor color");
 
   // Escape still quits.
   SDL_Event esc{};

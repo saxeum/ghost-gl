@@ -45,6 +45,9 @@ class App {
   /// Processes one SDL event. Returns false when the app should quit.
   bool handle_event(const SDL_Event& event);
 
+  /// Writes raw VT bytes into the terminal (no-op before init or after shutdown).
+  void feed(std::string_view bytes);
+
   /// Handles scale/font/grid changes and rebuilds the terminal frame and quads.
   bool update(std::string& error);
 
@@ -98,6 +101,7 @@ class App {
   int cursor_row_ = -1;
   int last_drawable_width_ = 0;
   int last_drawable_height_ = 0;
+  bool grid_dirty_ = false;
   bool ctrl_held_ = false;
 };
 

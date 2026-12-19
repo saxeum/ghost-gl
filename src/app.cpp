@@ -405,6 +405,7 @@ bool App::sync_grid(int font_px, int drawable_width, int drawable_height, std::s
 
   build_vertices();
   upload_vertices();
+  grid_dirty_ = false;
   return true;
 }
 
@@ -496,6 +497,14 @@ bool App::handle_event(const SDL_Event& event) {
   return true;
 }
 
+void App::feed(std::string_view bytes) {
+  if (!terminal_) {
+    return;
+  }
+  terminal_->vt_write(bytes);
+  grid_dirty_ = true;
+}
+
 bool App::update(std::string& error) {
   int drawable_width = 0;
   int drawable_height = 0;
@@ -504,7 +513,7 @@ bool App::update(std::string& error) {
     return true;
   }
   const int font_px = effective_pixel_size(kTerminalFontPx, window_scale(window_));
-  if (terminal_ && font_px == font_px_ && drawable_width == last_drawable_width_ &&
+  if (terminal_ && !grid_dirty_ && font_px == font_px_ && drawable_width == last_drawable_width_ &&
       drawable_height == last_drawable_height_) {
     return true;
   }
