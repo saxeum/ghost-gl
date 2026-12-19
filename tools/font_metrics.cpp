@@ -208,6 +208,34 @@ void print_hinting(const Options& opts) {
   }
 }
 
+void print_interpreter(const Options& opts) {
+  std::printf("\n== TrueType interpreter versions over printable ASCII ==\n");
+  std::printf(
+      "(solid%% = share of ink pixels that are fully solid, higher is crisper and needs no\n"
+      " weight normalisation; partial%% = the grey fuzz that remains; edge = mean coverage\n"
+      " delta across ink boundaries, kept for reference since it flatters v35 for being\n"
+      " bolder. The policy uses v35 at or below %d px raster, v40 above; see src/text.cpp)\n",
+      80);
+  std::printf("%-6s %-10s %8s %9s %10s %9s %8s\n", "px", "version", "solid%", "partial%",
+              "mean/ink", "edge", "note");
+  for (int px : opts.sizes) {
+    const auto chosen = static_cast<FT_UInt>(zordak::GlyphCache::interpreter_version_for_size(px));
+    for (FT_UInt version : font_quality::kInterpreterVersions) {
+      std::string error;
+      const font_quality::InterpreterStats st =
+          font_quality::measure_interpreter_version(opts.font, px, version, error);
+      if (!st.ok) {
+        std::printf("%-6d v%-9u  %s\n", px, version, error.c_str());
+        continue;
+      }
+      std::printf("%-6d v%-9u %7.1f%% %8.1f%% %10.1f %8.3f %8s\n", px, version,
+                  st.solid_fraction * 100.0, st.partial_fraction * 100.0, st.mean_coverage,
+                  st.edge_gradient, version == chosen ? "chosen" : "");
+    }
+    std::printf("\n");
+  }
+}
+
 void print_overflow(const Options& opts) {
   std::printf("\n== ink overflow past the cell box at %d px ==\n", opts.sizes.front());
   zordak::GlyphCache cache;
@@ -318,6 +346,20 @@ void write_json(const Options& opts) {
         << st.soft_fraction() << R"(},)" << '\n';
   }
   out << R"(  ],)" << '\n';
+  // Interpreter-version comparison, machine-readable: the edge gradient at each
+  // version and the chosen version for this size.
+  out << R"(  "interpreter_chosen": )"
+      << zordak::GlyphCache::interpreter_version_for_size(opts.sizes.front()) << R"(,)" << '\n';
+  out << R"(  "interpreter": [)" << '\n';
+  for (FT_UInt version : font_quality::kInterpreterVersions) {
+    std::string interp_error;
+    const font_quality::InterpreterStats st = font_quality::measure_interpreter_version(
+        opts.font, opts.sizes.front(), version, interp_error);
+    out << R"(    {"version": )" << version << R"(, "solid_fraction": )" << st.solid_fraction
+        << R"(, "partial_fraction": )" << st.partial_fraction << R"(, "mean_coverage": )"
+        << st.mean_coverage << R"(, "edge_gradient": )" << st.edge_gradient << R"(},)" << '\n';
+  }
+  out << R"(  ],)" << '\n';
   out << R"(  "sRGB_vs_linear_gap_255": )" << worst << R"(,)" << '\n';
   out << R"(  "sRGB_vs_linear_gap_at_coverage": )" << at << R"(,)" << '\n';
   out << R"(  "cache_2048": {"cold_ms": )" << run.first_frame_ms << R"(, "warm_ms": )"
@@ -344,6 +386,7 @@ int main(int argc, char** argv) {
     print_face_table(opts);
     print_gamma();
     print_hinting(opts);
+    print_interpreter(opts);
     print_overflow(opts);
     print_packing(opts);
     print_cache_cost(opts);

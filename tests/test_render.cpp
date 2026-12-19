@@ -555,6 +555,118 @@ void hinting_applies_at_small_and_large_sizes() {
   }
 }
 
+/// Small text uses the aggressive TrueType interpreter version and the choice
+/// reaches the rendered pixels. Proof: for a bytecode-hinted glyph, the on-screen
+/// coverage matches a raw FreeType rasterisation at the version the policy picked
+/// and departs from the other version — so the version is not a no-op on the path
+/// that draws. Directional (an error bound, not a pixel golden), so a FreeType
+/// bump does not fail spuriously.
+void small_text_uses_the_aggressive_interpreter() {
+  struct Case {
+    int zoom_px;
+    long expect_version;
+    std::uint32_t other_version;
+  };
+  // 16 px and 40 px are inside the aggressive band, so the render must match v35
+  // and not v40. 96 px is past the threshold, where the reverse must hold. Only
+  // ASCII, because only bytecode-hinted glyphs depend on the interpreter.
+  for (const Case& c : {Case{16, 35, 40}, Case{40, 35, 40}}) {
+    zordak::App app;
+    test::AppSpec spec;
+    spec.zoom_px = c.zoom_px;
+    if (!test::init_app(app, spec, "interpreter app")) continue;
+    test::expect(app.font_interpreter_version() == c.expect_version,
+                 "the app uses the intended interpreter version for this zoom level");
+
+    constexpr char kGlyph = 'H';
+    app.feed(std::string("\x1b[2J\x1b[H\x1b[1;1H") + kGlyph);
+    std::string error;
+    Frame frame = render_frame(app, error, "interpreter fixture");
+    if (!frame.ok) {
+      app.shutdown();
+      continue;
+    }
+    const int cell_w = app.cell_width();
+    const int cell_h = app.cell_height();
+    const test::Rgb bg = frame.background;
+    // The app's foreground is plain white on the default background; probe the
+    // brightest channel in the cell to get the full-ink pixel value.
+    const test::Rgb peak = cell_peak(frame.rgb, frame.width, 0, 0, cell_w, cell_h);
+    const auto fg = static_cast<std::uint8_t>(peak.r);
+    const auto bgc = static_cast<double>(bg.r);
+    if (static_cast<double>(fg) <= bgc) {
+      test::expect(false, "the interpreter fixture draws ink at this size");
+      app.shutdown();
+      continue;
+    }
+
+    // Coverage -> screen channel for these exact colours, in the space the
+    // renderer blends in (linear light, #51), so the comparison is texel-exact.
+    // step=1: the table is indexed by raw coverage, so every value must be
+    // present (the default step would make table[coverage] out of bounds).
+    const std::vector<font_quality::GammaSample> table =
+        font_quality::gamma_table(fg, static_cast<std::uint8_t>(bg.r), 1);
+
+    // Independent rasterisation of the same face at the same pixel size and both
+    // interpreter versions, compared texel-for-texel against the screen. Match on
+    // the offset the renderer uses: x = cell origin + bitmap_left,
+    // y = ascent - bitmap_top.
+    auto total_error = [&](std::uint32_t version, int& compared) -> double {
+      std::string raster_error;
+      const font_quality::RawGlyph g =
+          font_quality::rasterize_raw_glyph(bundled_font("MonofurNerdFontMono-Regular.ttf"),
+                                            c.zoom_px, version, kGlyph, raster_error);
+      if (!g.ok) return -1.0;
+      double sum = 0.0;
+      compared = 0;
+      for (int j = 0; j < g.height; ++j) {
+        for (int i = 0; i < g.width; ++i) {
+          const double coverage =
+              g.pixels[static_cast<std::size_t>(j) * static_cast<std::size_t>(g.width) +
+                       static_cast<std::size_t>(i)];
+          const int x = g.left + i;
+          const int y = g.ascent - g.top + j;
+          if (x < 0 || y < 0 || x >= cell_w || y >= cell_h) continue;
+          const double want = table[static_cast<std::size_t>(coverage)].linear_channel;
+          const Rgb got = test::pixel_at(frame.rgb, frame.width, x, y);
+          sum += std::fabs(static_cast<double>(got.r) - want);
+          ++compared;
+        }
+      }
+      return compared > 0 ? sum / compared : -1.0;
+    };
+
+    int chosen_compared = 0;
+    int other_compared = 0;
+    const double chosen_error =
+        total_error(static_cast<std::uint32_t>(c.expect_version), chosen_compared);
+    const double other_error = total_error(c.other_version, other_compared);
+    test::expect(chosen_compared > 4, "enough texels were compared against the screen");
+    if (chosen_error < 0.0 || other_error < 0.0) {
+      app.shutdown();
+      continue;
+    }
+    // The two versions genuinely rasterise this glyph differently here, so a
+    // closer match to one of them is meaningful.
+    test::expect(chosen_error + 2.0 < other_error,
+                 "the rendered glyph matches its own interpreter version and not the other");
+    app.shutdown();
+  }
+
+  // Past the threshold the app must switch to the default. The versions nearly
+  // converge up there, so this asserts the policy choice rather than a pixel gap.
+  {
+    zordak::App app;
+    test::AppSpec spec;
+    spec.zoom_px = 96;
+    if (test::init_app(app, spec, "interpreter app")) {
+      test::expect(app.font_interpreter_version() == 40,
+                   "past the threshold the app renders with the default interpreter");
+      app.shutdown();
+    }
+  }
+}
+
 void inverse_faint_and_invisible_pixels() {
   zordak::App app;
   if (!test::init_app(app, test::AppSpec{}, "colour effects app")) return;
@@ -609,6 +721,7 @@ int main() {
   mid_coverage_is_blended_in_linear_light();
   clear_margin_is_linear_light_too();
   hinting_applies_at_small_and_large_sizes();
+  small_text_uses_the_aggressive_interpreter();
   inverse_faint_and_invisible_pixels();
   styles_and_wide_cells();
   cursor_shapes_and_modes();

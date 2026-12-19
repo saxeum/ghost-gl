@@ -92,10 +92,11 @@ defaults.
 
 Rasterisation quality is measured rather than eyeballed. `make metrics` prints a
 report for the shipped faces: per-face metrics, ink overflow past the cell box,
-atlas packing health, summed glyph coverage, the FreeType loading-mode
-comparison behind the hinting policy, the gap between sRGB-space and linear-light
-coverage blending, and what a cache costs when a frame's working set does not fit
-the atlas.
+atlas packing health, summed glyph coverage, the FreeType loading-mode and
+interpreter-version comparisons behind the hinting policy (including the
+normalization-free solid/partial ink classification), the gap between sRGB-space
+and linear-light coverage blending, and what a cache costs when a frame's working
+set does not fit the atlas.
 
 ```sh
 make metrics FONT=assets/MonofurNerdFontMono-Regular.ttf SIZES=12,16,24,30
@@ -139,6 +140,53 @@ at 30 px the report shows five things worth knowing:
   implicit default (`make golden` confirms it), so this pins behaviour rather
   than changing it.
 
+- **Interpreter version.** The other half of the sharpness story. FreeType's
+  TrueType interpreter version decides how hard the bytecode hinter grid-fits
+  stems, and its default (v40, the modern ClearType-era "natural widths" setting)
+  hints conservatively: stems stop short of the pixel grid and much of the ink
+  lands at partial coverage, which is the grey fuzz that reads as soft. The older
+  v35 grid-fitter is more aggressive and snaps stems onto pixels, so more ink is
+  fully solid.
+
+  `make metrics` prints the comparison as a **normalization-free classification of
+  ink pixels** — the share that are fully solid, and how much is left partly
+  see-through. That is the honest metric; raw edge gradient flatters v35 mainly
+  because v35 also draws slightly bolder.
+
+  ```
+  raster px   solid ink, v40 -> v35   partial-coverage mass
+     12          11.5% -> 33.8%            -17.1 points
+     16          15.5% -> 30.8%             -9.6
+     20          22.6% -> 31.0%            -10.9
+     24          36.3% -> 49.6%             -9.9
+     32          46.3% -> 54.5%             -8.1
+     40          54.4% -> 65.1%             -7.0
+     48          57.8% -> 67.8%             -8.8
+     64          68.9% -> 74.3%             -5.3
+     80          71.8% -> 77.6%             -4.1
+     96          80.5% -> 81.1%             -0.3
+    200          87.5% -> 90.3%             -2.2
+  ```
+
+  v35 is crisper at every size, but the gain is large through ~80 px raster and
+  collapses above it, where the grid-fitter has little left to snap and the
+  versions nearly converge on the same bitmap. So the aggressive version covers
+  text up to **80 px raster** and FreeType's default is kept for display sizes.
+  That threshold matters because "small" depends on display scale: on a 2x HiDPI
+  panel the 20-40 px zoom levels the app opens at rasterise at 40-80 px, at the
+  top of the aggressive range, while on a 1x panel the same zooms are well inside
+  it.
+
+  ASCII advances are identical between the two versions at every size (asserted in
+  the tests), so the monospace grid does not move, and cell overflow is unchanged —
+  this does not disturb the #53 containment invariant. Fidelity against a
+  supersampled unhinted reference is a wash, with the two versions trading small
+  wins by size, so this is a rendering-quality call rather than an accuracy one.
+  Only faces carrying TrueType bytecode are affected; MonofurNerdFontMono has
+  `fpgm`/`prep`/`cvt`, so it applies. One threshold, no config key: the same size
+  always renders the same way, and pinning the version explicitly also removes a
+  silent dependency on FreeType's changing default.
+
 - **Blending space.** Glyph coverage is a linear-light quantity, so it must be
   blended in linear light: the renderer asks for an sRGB framebuffer and decodes
   vertex colours in the fragment shader, which makes the fixed-function
@@ -158,7 +206,8 @@ at 30 px the report shows five things worth knowing:
 The invariants behind those observations are checked by
 `zordak_font_quality_tests` (part of `make test`), which asserts *properties*
 (packing never collides, ink overhang stays bounded, cell metrics agree across
-faces, hinting is crisper than not, warm frames stay cheap) rather than exact coverage values, so a FreeType
+faces, hinting is crisper than not, small text uses the aggressive interpreter,
+warm frames stay cheap) rather than exact coverage values, so a FreeType
 or font version bump does not fail the build spuriously.
 
 For deliberate before/after comparisons of a rasterisation change there is a
