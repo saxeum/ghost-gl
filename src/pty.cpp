@@ -1,4 +1,4 @@
-#include "pty.hpp"
+#include <zordak/pty.hpp>
 
 #include <fcntl.h>
 #include <poll.h>
